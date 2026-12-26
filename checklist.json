@@ -1,0 +1,292 @@
+{
+ "categories": [
+  {
+   "id": "GEN",
+   "name": "General condition",
+   "zh": "一般狀況",
+   "items": [
+    {
+     "id": "GEN_LIE",
+     "name": "Fetus lie and presentation"
+    },
+    {
+     "id": "GEN_AFV",
+     "name": "Amniotic fluid volume (AFI)"
+    },
+    {
+     "id": "GEN_PLAC",
+     "name": "Placenta position, cord insertion, low segment color Doppler"
+    },
+    {
+     "id": "GEN_UTA",
+     "name": "Uterine artery indices"
+    },
+    {
+     "id": "GEN_MYOMA",
+     "name": "Myoma"
+    },
+    {
+     "id": "GEN_CX",
+     "name": "Cervical length with color Doppler"
+    }
+   ]
+  },
+  {
+   "id": "BRAIN",
+   "name": "Brain",
+   "zh": "腦部",
+   "items": [
+    {
+     "id": "BR_TV",
+     "name": "Transventricular view (BPD, HC, Vp, CSP)"
+    },
+    {
+     "id": "BR_TC",
+     "name": "Transcerebellar view (Cerebellum, CM)"
+    },
+    {
+     "id": "BR_POF",
+     "name": "POF"
+    },
+    {
+     "id": "BR_4V",
+     "name": "4th ventricle"
+    },
+    {
+     "id": "BR_CC",
+     "name": "Corpus callosum (CC)"
+    }
+   ]
+  },
+  {
+   "id": "FACE",
+   "name": "Face",
+   "zh": "臉部",
+   "items": [
+    {
+     "id": "FA_LIP",
+     "name": "Lip"
+    },
+    {
+     "id": "FA_UMAX",
+     "name": "Upper maxilla"
+    },
+    {
+     "id": "FA_LMAX",
+     "name": "Lower maxilla"
+    },
+    {
+     "id": "FA_PAL",
+     "name": "Posterior edge of upper palate"
+    },
+    {
+     "id": "FA_PROF",
+     "name": "Facial profile"
+    }
+   ]
+  },
+  {
+   "id": "CHEST",
+   "name": "Chest",
+   "zh": "胸部",
+   "items": [
+    {
+     "id": "CH_CHL",
+     "name": "Chest/Heart/Lung"
+    },
+    {
+     "id": "CH_CLAV",
+     "name": "Clavicle"
+    },
+    {
+     "id": "CH_DIA",
+     "name": "Diaphragm"
+    }
+   ]
+  },
+  {
+   "id": "HEART",
+   "name": "Heart",
+   "zh": "心臟",
+   "items": [
+    {
+     "id": "HE_L4CV",
+     "name": "Lateral four chamber view (L4CV)"
+    },
+    {
+     "id": "HE_A4CV",
+     "name": "Apical four chamber view (A4CV)"
+    },
+    {
+     "id": "HE_LVOT",
+     "name": "Left ventricular outflow tract (LVOT)"
+    },
+    {
+     "id": "HE_RVOT",
+     "name": "Right ventricular outflow tract (RVOT)"
+    },
+    {
+     "id": "HE_3VV",
+     "name": "Three vessel view (3VV)"
+    },
+    {
+     "id": "HE_3VTV",
+     "name": "Three vessel tracheal view (3VTV)"
+    },
+    {
+     "id": "HE_PV",
+     "name": "Pulmonary vein (PV)"
+    },
+    {
+     "id": "HE_AA",
+     "name": "Aortic arch (AA)"
+    },
+    {
+     "id": "HE_DA",
+     "name": "Ductal arch (DA)"
+    },
+    {
+     "id": "HE_BC",
+     "name": "Bicaval view (BC)"
+    }
+   ]
+  },
+  {
+   "id": "ABD",
+   "name": "Abdomen",
+   "zh": "腹部",
+   "items": [
+    {
+     "id": "AB_AC",
+     "name": "Abdominal circumference (AC)"
+    },
+    {
+     "id": "AB_GB",
+     "name": "Gallbladder"
+    },
+    {
+     "id": "AB_PV",
+     "name": "Portal vein"
+    },
+    {
+     "id": "AB_CI",
+     "name": "Cord insertion"
+    },
+    {
+     "id": "AB_BL",
+     "name": "Bladder"
+    },
+    {
+     "id": "AB_BLUA",
+     "name": "Bladder with umbilical artery"
+    }
+   ]
+  },
+  {
+   "id": "PERI",
+   "name": "Perineal",
+   "zh": "會陰",
+   "items": [
+    {
+     "id": "PE_GEN",
+     "name": "Gender"
+    },
+    {
+     "id": "PE_ANAL",
+     "name": "Anal pit"
+    }
+   ]
+  },
+  {
+   "id": "BACK",
+   "name": "Back",
+   "zh": "背部",
+   "items": [
+    {
+     "id": "BA_SPS",
+     "name": "Spine in sagittal view"
+    },
+    {
+     "id": "BA_CONUS",
+     "name": "Conus medullaris"
+    },
+    {
+     "id": "BA_KIDS",
+     "name": "Kidney sagittal view"
+    },
+    {
+     "id": "BA_ILIAC",
+     "name": "Iliac wing (pelvic bone)"
+    },
+    {
+     "id": "BA_KIDA",
+     "name": "Kidney axial view"
+    },
+    {
+     "id": "BA_SPC",
+     "name": "Spine in coronal view"
+    },
+    {
+     "id": "BA_RA",
+     "name": "Renal artery and coronal view of kidney"
+    },
+    {
+     "id": "BA_EAR",
+     "name": "Ear"
+    }
+   ]
+  },
+  {
+   "id": "LIMB",
+   "name": "Limbs",
+   "zh": "四肢",
+   "items": [
+    {
+     "id": "LI_UARM",
+     "name": "Upper arm"
+    },
+    {
+     "id": "LI_FARM",
+     "name": "Forearm"
+    },
+    {
+     "id": "LI_HAND",
+     "name": "Hand"
+    },
+    {
+     "id": "LI_THIGH",
+     "name": "Thigh (FL)"
+    },
+    {
+     "id": "LI_LEG",
+     "name": "Lower leg"
+    },
+    {
+     "id": "LI_FOOT",
+     "name": "Foot"
+    }
+   ]
+  }
+ ],
+ "other": {
+  "id": "OTHER",
+  "name": "Other / not classifiable"
+ },
+ "quality": [
+  {
+   "id": "good",
+   "zh": "良好",
+   "en": "Good"
+  },
+  {
+   "id": "ok",
+   "zh": "可接受",
+   "en": "Acceptable"
+  },
+  {
+   "id": "poor",
+   "zh": "不理想",
+   "en": "Suboptimal"
+  }
+ ]
+}

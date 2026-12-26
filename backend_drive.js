@@ -1,0 +1,185 @@
+// Google Drive 資料來源：讀 02_研究資料 的影像清單與影像，並把標註存成 labels/<標註者>.csv。
+// 提供和示範版（backend_demo.js）相同的動作：init / listImages / getUrl / loadMyLabels / saveLabel。
+//
+// 安全原則：這支程式「只」存取名為 02_研究資料 的資料夾及其底下的檔案，
+// 完全沒有任何讀取 01_原始資料 的動作。
+var DriveBackend = (function () {
+  var API = "https://www.googleapis.com/drive/v3";
+  var UPLOAD = "https://www.googleapis.com/upload/drive/v3";
+  var FOLDER = "application/vnd.google-apps.folder";
+  var RESEARCH = "02_研究資料";
+  var SCOPE = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email";
+
+  // 查詢字串裡的單引號與反斜線要跳脫
+  function qs(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+
+  // 瀏覽器版的 Google 登入（Google Identity Services），回傳「取得 token」的函式。
+  // interactive=true 會跳出登入視窗（必須在使用者點按鈕時呼叫）；false 則嘗試靜默更新。
+  function googleTokenProvider(clientId) {
+    var client = null;
+    return function (interactive) {
+      return new Promise(function (resolve, reject) {
+        if (!client) {
+          client = google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: SCOPE, callback: function () {} });
+        }
+        client.callback = function (r) { r.error ? reject(new Error("登入失敗：" + r.error)) : resolve(r.access_token); };
+        client.error_callback = function (e) { reject(new Error("登入被取消或視窗被擋住（" + (e && e.type) + "）")); };
+        client.requestAccessToken({ prompt: interactive ? "select_account" : "" });
+      });
+    };
+  }
+
+  // opts.getToken(interactive) → Promise<token>；opts.fetch 可換成假的（測試用）
+  function create(opts) {
+    var fetchFn = opts.fetch || function () { return window.fetch.apply(window, arguments); };
+    var token = null;
+    var S = { root: null, labelsFolder: null, labelsFile: null, email: "", rows: [], fileIds: {}, urls: {}, urlOrder: [] };
+    var queue = Promise.resolve();   // 存檔排隊，避免兩次存檔同時覆蓋
+
+    async function api(url, init, retried) {
+      if (!token) token = await opts.getToken(true);
+      init = init || {};
+      init.headers = Object.assign({}, init.headers, { Authorization: "Bearer " + token });
+      var r = await fetchFn(url, init);
+      if (r.status === 401 && !retried) {          // token 過期（約 1 小時）：靜默更新後重試一次
+        token = await opts.getToken(false);
+        return api(url, init, true);
+      }
+      if (!r.ok) {
+        var t = ""; try { t = (await r.text()).slice(0, 200); } catch (e) {}
+        throw new Error("Drive 回應錯誤 " + r.status + " " + t);
+      }
+      return r;
+    }
+
+    // 列出符合條件的檔案（自動翻頁）
+    async function list(q) {
+      var out = [], page = "";
+      do {
+        var url = API + "/files?q=" + encodeURIComponent(q) +
+          "&fields=" + encodeURIComponent("nextPageToken,files(id,name,mimeType)") +
+          "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" +
+          (page ? "&pageToken=" + encodeURIComponent(page) : "");
+        var j = await (await api(url)).json();
+        out = out.concat(j.files || []);
+        page = j.nextPageToken;
+      } while (page);
+      return out;
+    }
+
+    async function child(parentId, name, mime) {
+      var q = "'" + qs(parentId) + "' in parents and name='" + qs(name) + "' and trashed=false" +
+        (mime ? " and mimeType='" + mime + "'" : "");
+      var f = await list(q);
+      return f[0] || null;
+    }
+
+    async function readText(id) {
+      return await (await api(API + "/files/" + id + "?alt=media&supportsAllDrives=true")).text();
+    }
+
+    async function makeFolder(parentId, name) {
+      var r = await api(API + "/files?supportsAllDrives=true&fields=id,name", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name, mimeType: FOLDER, parents: [parentId] }) });
+      return await r.json();
+    }
+
+    // 新增（multipart）或覆蓋（PATCH）一個文字檔
+    async function putText(existing, parentId, name, text) {
+      if (existing) {
+        var r = await api(UPLOAD + "/files/" + existing.id + "?uploadType=media&supportsAllDrives=true&fields=id,name", {
+          method: "PATCH", headers: { "Content-Type": "text/csv; charset=UTF-8" }, body: text });
+        return await r.json();
+      }
+      var b = "----ultrasound" + Date.now();
+      var body = "--" + b + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
+        JSON.stringify({ name: name, parents: [parentId], mimeType: "text/csv" }) + "\r\n" +
+        "--" + b + "\r\nContent-Type: text/csv; charset=UTF-8\r\n\r\n" + text + "\r\n--" + b + "--";
+      var r2 = await api(UPLOAD + "/files?uploadType=multipart&supportsAllDrives=true&fields=id,name", {
+        method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + b }, body: body });
+      return await r2.json();
+    }
+
+    return {
+      name: "Google Drive（02_研究資料）",
+
+      // 登入、找到 02_研究資料、讀自己的標註檔
+      async init() {
+        token = await opts.getToken(true);
+        var who = await (await api("https://www.googleapis.com/oauth2/v3/userinfo")).json();
+        S.email = who.email || "";
+        if (!S.email) throw new Error("讀不到你的 Google 信箱，無法記錄標註者");
+        var roots = await list("name='" + RESEARCH + "' and mimeType='" + FOLDER + "' and trashed=false");
+        if (!roots.length) throw new Error("找不到「" + RESEARCH + "」。請確認管理者已把這個資料夾共用給你的 Google 帳號。");
+        S.root = roots[0];
+        S.labelsFolder = await child(S.root.id, "labels", FOLDER);
+        S.labelsFile = null; S.rows = [];
+        if (S.labelsFolder) {
+          S.labelsFile = await child(S.labelsFolder.id, LabelsLib.safeName(S.email) + ".csv");
+          if (S.labelsFile) S.rows = LabelsLib.parse(await readText(S.labelsFile.id));
+        }
+        return { labeler: S.email };
+      },
+
+      // 讀 manifest.csv，找出每張遮蔽影像在 Drive 裡的檔案
+      async listImages() {
+        var mf = await child(S.root.id, "manifest.csv");
+        if (!mf) throw new Error("02_研究資料 裡還沒有 manifest.csv，請先在電腦版匯出研究資料。");
+        var man = LabelsLib.parse(await readText(mf.id));
+        var imagesFolder = await child(S.root.id, "images", FOLDER);
+        var cache = {}, out = [], missing = 0;
+        async function folderId(parent, name) {
+          var k = parent + "/" + name;
+          if (!(k in cache)) { var f = await child(parent, name, FOLDER); cache[k] = f ? f.id : null; }
+          return cache[k];
+        }
+        var byExam = {};
+        man.forEach(function (r) { (byExam[r.patient_code + "/" + r.exam_code] = byExam[r.patient_code + "/" + r.exam_code] || []).push(r); });
+        for (var key of Object.keys(byExam)) {
+          var parts = key.split("/"), files = {};
+          var pid = imagesFolder ? await folderId(imagesFolder.id, parts[0]) : null;
+          var eid = pid ? await folderId(pid, parts[1]) : null;
+          if (eid) (await list("'" + qs(eid) + "' in parents and mimeType='image/png' and trashed=false")).forEach(function (f) { files[f.name] = f.id; });
+          byExam[key].forEach(function (r) {
+            var fid = files[r.image_id + ".png"];
+            if (fid) { S.fileIds[r.image_id] = fid; out.push({ id: r.image_id }); } else missing++;
+          });
+        }
+        this.missing = missing;
+        return out;
+      },
+
+      // 下載一張影像並轉成可顯示的網址（暫存最近 20 張）
+      async getUrl(img) {
+        var id = img.id;
+        if (S.urls[id]) return S.urls[id];
+        var blob = await (await api(API + "/files/" + S.fileIds[id] + "?alt=media&supportsAllDrives=true")).blob();
+        S.urls[id] = URL.createObjectURL(blob);
+        S.urlOrder.push(id);
+        if (S.urlOrder.length > 20) { var old = S.urlOrder.shift(); URL.revokeObjectURL(S.urls[old]); delete S.urls[old]; }
+        return S.urls[id];
+      },
+
+      async loadMyLabels() { return LabelsLib.latest(S.rows); },
+
+      // 新增一筆標註並存回 Drive（排隊執行；失敗時不留下半筆資料）
+      saveLabel(imageId, itemId, quality) {
+        var job = queue.then(async function () {
+          // 先讀回 Drive 上最新的檔案再附加：同一個帳號若同時用手機和平板，才不會互相蓋掉
+          if (S.labelsFile) S.rows = LabelsLib.parse(await readText(S.labelsFile.id));
+          var rows = LabelsLib.addRow(S.rows, imageId, itemId, quality, S.email, "mobile");
+          var text = LabelsLib.serialize(rows);
+          if (!S.labelsFolder) S.labelsFolder = await makeFolder(S.root.id, "labels");
+          var f = await putText(S.labelsFile, S.labelsFolder.id, LabelsLib.safeName(S.email) + ".csv", text);
+          S.labelsFile = { id: f.id, name: f.name };
+          S.rows = rows;
+        });
+        queue = job.catch(function () {});   // 一次失敗不要卡住後面的存檔
+        return job;
+      },
+    };
+  }
+
+  return { create: create, googleTokenProvider: googleTokenProvider, SCOPE: SCOPE };
+})();

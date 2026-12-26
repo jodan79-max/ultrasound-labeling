@@ -1,0 +1,44 @@
+// 示範模式的資料來源：用程式畫出來的假影像，標註只存在這支手機的瀏覽器裡，不連任何網路。
+// 之後接 Google Drive 時，會另外寫一個 backend_drive.js，提供一模一樣的四個動作。
+var DemoBackend = (function () {
+  var KEY = "demo_label_rows";
+  var N = 12;
+
+  // 畫一張假的「超音波」影像（只有色塊和編號，沒有任何人的資料）
+  function fakeImage(i) {
+    var c = document.createElement("canvas");
+    c.width = 800; c.height = 600;
+    var g = c.getContext("2d");
+    var grad = g.createRadialGradient(400, 300, 20, 400, 300, 360);
+    grad.addColorStop(0, "hsl(" + (i * 37 % 360) + ",15%,55%)");
+    grad.addColorStop(1, "#050505");
+    g.fillStyle = grad; g.fillRect(0, 0, 800, 600);
+    g.fillStyle = "#cfd8dc"; g.font = "bold 44px sans-serif";
+    g.fillText("DEMO " + String(i).padStart(3, "0"), 40, 80);
+    return c.toDataURL("image/jpeg", 0.8);
+  }
+
+  function loadRows() {
+    try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; }
+  }
+  function saveRows(rows) {
+    try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) { /* 私密瀏覽可能不能存 */ }
+  }
+
+  return {
+    name: "示範模式（假影像，標註只存在這個瀏覽器）",
+    async init() { return { labeler: "Demo" }; },
+    async listImages() {
+      var out = [];
+      for (var i = 1; i <= N; i++) out.push({ id: "DEMO-" + String(i).padStart(3, "0"), url: fakeImage(i) });
+      return out;
+    },
+    async getUrl(img) { return img.url; },
+    async loadMyLabels() { return LabelsLib.latest(loadRows()); },
+    async saveLabel(imageId, itemId, quality) {
+      saveRows(LabelsLib.addRow(loadRows(), imageId, itemId, quality, "Demo", "mobile"));
+    },
+    // 示範用：把目前的標註檔內容取出，方便檢查格式
+    exportCsv() { return LabelsLib.serialize(loadRows()); },
+  };
+})();

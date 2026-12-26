@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>Drive 後端自動測試</title></head>
+<body><pre id="result">執行中…</pre>
+<script src="labels.js"></script>
+<script src="backend_drive.js"></script>
+<script>
+// 用「假的 Google Drive」測試 backend_drive.js 的流程（不連網路、不用登入、沒有任何真實資料）。
+// 注意：這驗證的是我們程式的邏輯；真正的 Google 伺服器行為要靠登入後的實機測試。
+var FOLDER = "application/vnd.google-apps.folder";
+var nodes = [], nextId = 1, REQS = [];
+function add(name, mime, parent, content) { var n = { id: "id" + String(1000 + nextId++), name: name, mime: mime, parent: parent, content: content }; nodes.push(n); return n; }
+function png() { return new Blob(["fakepng"], { type: "image/png" }); }
+
+// 假 Drive 內容：01_原始資料（含一個祕密檔案，網頁絕不該碰）與 02_研究資料
+var raw = add("01_原始資料", FOLDER, null);
+var secret = add("patient_codes.csv", "text/csv", raw.id, "SECRET");
+var res = add("02_研究資料", FOLDER, null);
+add("manifest.csv", "text/csv", res.id,
+  "﻿image_id,patient_code,exam_code,machine,ga_days,source_type,relpath\r\n" +
+  "P0001-E01-001,P0001,P0001-E01,E22,,jpg,images/P0001/P0001-E01/P0001-E01-001.png\r\n" +
+  "P0001-E01-002,P0001,P0001-E01,E22,,jpg,images/P0001/P0001-E01/P0001-E01-002.png\r\n" +
+  "P0001-E01-003,P0001,P0001-E01,E22,,jpg,images/P0001/P0001-E01/P0001-E01-003.png\r\n" +
+  "P0002-E01-001,P0002,P0002-E01,E22,,jpg,images/P0002/P0002-E01/P0002-E01-001.png\r\n");   // 這張在 Drive 裡故意不放
+var imgs = add("images", FOLDER, res.id), p1 = add("P0001", FOLDER, imgs.id), e1 = add("P0001-E01", FOLDER, p1.id);
+var p2 = add("P0002", FOLDER, imgs.id); add("P0002-E01", FOLDER, p2.id);
+["001", "002", "003"].forEach(function (s) { add("P0001-E01-" + s + ".png", "image/png", e1.id, png()); });
+
+function resp(body, status) {
+  status = status || 200;
+  return { ok: status < 300, status: status,
+    json: async function () { return typeof body === "string" ? JSON.parse(body) : body; },
+    text: async function () { return typeof body === "string" ? body : JSON.stringify(body); },
+    blob: async function () { return body; } };
+}
+function meta(n) { return { id: n.id, name: n.name, mimeType: n.mime }; }
+var expireOnce = false;   // 設為 true 時，下一個請求回 401（模擬 token 過期）
+
+async function fakeFetch(url, init) {
+  init = init || {};
+  var method = init.method || "GET", u = new URL(url), path = u.pathname;
+  REQS.push({ method: method, url: url, q: u.searchParams.get("q") || "" });
+  var auth = (init.headers || {}).Authorization;
+  if (expireOnce) { expireOnce = false; return resp("expired", 401); }
+  if (path === "/oauth2/v3/userinfo") return resp({ email: "Dr.Test@example.com" });
+  var m;
+  if (path === "/drive/v3/files" && method === "GET") {
+    var q = u.searchParams.get("q"), par = /'([^']+)' in parents/.exec(q), nm = /name='((?:[^'\\]|\\.)*)'/.exec(q), mt = /mimeType='([^']+)'/.exec(q);
+    var out = nodes.filter(function (n) {
+      return (!par || n.parent === par[1]) && (!nm || n.name === nm[1].replace(/\\(.)/g, "$1")) && (!mt || n.mime === mt[1]);
+    });
+    return resp({ files: out.map(meta) });
+  }
+  if ((m = /^\/drive\/v3\/files\/([^/]+)$/.exec(path)) && method === "GET") {
+    var n = nodes.find(function (x) { return x.id === m[1]; });
+    if (!n) return resp("not found", 404);
+    return resp(n.content instanceof Blob ? n.content : n.content || "");
+  }
+  if (path === "/drive/v3/files" && method === "POST") {           // 建立資料夾
+    var b = JSON.parse(init.body);
+    var f = add(b.name, b.mimeType, b.parents[0]);
+    return resp(meta(f));
+  }
+  if (path === "/upload/drive/v3/files" && method === "POST") {     // 新增檔案（multipart）
+    var bd = /boundary=(.+)$/.exec(init.headers["Content-Type"])[1];
+    var parts = init.body.split("--" + bd);
+    var md = JSON.parse(parts[1].split("\r\n\r\n")[1].replace(/\r\n$/, ""));
+    var content = parts[2].split("\r\n\r\n").slice(1).join("\r\n\r\n").replace(/\r\n$/, "");
+    var nf = add(md.name, md.mimeType, md.parents[0], content);
+    return resp(meta(nf));
+  }
+  if ((m = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(path)) && method === "PATCH") {   // 覆蓋檔案
+    var t = nodes.find(function (x) { return x.id === m[1]; });
+    t.content = init.body; return resp(meta(t));
+  }
+  return resp("unhandled " + method + " " + path, 500);
+}
+
+var log = [], failed = 0;
+function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? "✔ " : "✘ ") + name + (detail ? "：" + detail : "")); }
+function labelNodes() { return nodes.filter(function (n) { return n.name === "Dr.Test@example.com.csv"; }); }
+
+(async function () {
+  var tokens = 0;
+  var be = DriveBackend.create({ fetch: fakeFetch, getToken: async function () { return "tok" + (++tokens); } });
+  try {
+    var info = await be.init();
+    check("登入並取得標註者信箱", info.labeler === "Dr.Test@example.com", info.labeler);
+
+    var list = await be.listImages();
+    check("影像清單：manifest 4 筆，Drive 有 3 張", list.length === 3 && be.missing === 1, list.length + " 張、略過 " + be.missing);
+    var url = await be.getUrl(list[0]);
+    check("下載影像並產生網址", /^blob:/.test(url));
+    check("同一張再取一次用暫存", (await be.getUrl(list[0])) === url);
+
+    check("一開始沒有標註", Object.keys(await be.loadMyLabels()).length === 0);
+    await be.saveLabel("P0001-E01-001", "BR_TV", "good");
+    check("第一次存檔：建立 labels 資料夾與檔案", labelNodes().length === 1 &&
+      nodes.some(function (n) { return n.name === "labels" && n.mime === FOLDER && n.parent === res.id; }));
+    await be.saveLabel("P0001-E01-002", "BR_TC", "poor");
+    check("第二次存檔：覆蓋同一個檔，不產生新檔", labelNodes().length === 1);
+    var saved = labelNodes()[0].content;
+    var rows = LabelsLib.parse(saved);
+    check("檔案內容 2 筆、格式正確", rows.length === 2 && saved.charCodeAt(0) === 0xFEFF && saved.indexOf("\r\n") > 0 &&
+      rows[0].image_id === "P0001-E01-001" && rows[1].quality === "poor" && rows[1].device === "mobile");
+
+    // 重新登入（模擬隔天再開）：要讀回自己之前的標註
+    var be2 = DriveBackend.create({ fetch: fakeFetch, getToken: async function () { return "tokB"; } });
+    await be2.init();
+    var back = await be2.loadMyLabels();
+    check("重新登入後讀回先前的標註", back["P0001-E01-001"].item_id === "BR_TV" && back["P0001-E01-002"].item_id === "BR_TC");
+    await be2.saveLabel("P0001-E01-003", "OTHER", "ok");
+    check("重新登入後接著存，不蓋掉舊的", LabelsLib.parse(labelNodes()[0].content).length === 3);
+
+    // token 過期：自動靜默更新並重試
+    var before = tokens; expireOnce = true;
+    await be.saveLabel("P0001-E01-001", "BR_CC", "ok");
+    check("token 過期會自動更新並重試", tokens === before + 1 && LabelsLib.parse(labelNodes()[0].content).length === 4, "共取得 token " + tokens + " 次");
+
+    // 連續快速存檔不會互相覆蓋
+    await Promise.all([be.saveLabel("P0001-E01-002", "BR_4V", "good"), be.saveLabel("P0001-E01-003", "BR_POF", "good"), be.saveLabel("P0001-E01-001", "FACE_LIP", "good")]);
+    check("同時連按 3 次，全部都存到", LabelsLib.parse(labelNodes()[0].content).length === 7);
+
+    // 最重要：整個過程沒有碰過 01_原始資料
+    var touched = REQS.filter(function (r) { return r.url.indexOf(secret.id) >= 0 || r.url.indexOf(raw.id) >= 0 || r.q.indexOf("01_原始資料") >= 0 || r.q.indexOf(raw.id) >= 0; });
+    check("全程沒有任何請求碰到 01_原始資料", touched.length === 0, "共 " + REQS.length + " 個請求");
+    var onlyUnder02 = REQS.every(function (r) { return !/^\/drive\/v3\/files\/[^/]+$/.test(new URL(r.url).pathname) || r.url.indexOf(secret.id) < 0; });
+    check("沒有下載祕密檔案", onlyUnder02);
+
+    // 找不到 02 時的錯誤訊息
+    var saveRes = res.name; res.name = "別的名字";
+    var be3 = DriveBackend.create({ fetch: fakeFetch, getToken: async function () { return "t"; } });
+    var msg = ""; try { await be3.init(); } catch (e) { msg = e.message; }
+    res.name = saveRes;
+    check("找不到 02_研究資料 時給清楚的錯誤", msg.indexOf("找不到") >= 0 && msg.indexOf("共用") >= 0, msg);
+  } catch (e) { check("流程中途出錯", false, e.message + " " + (e.stack || "").split("\n")[1]); }
+  log.push(failed ? "結果：有 " + failed + " 項失敗" : "結果：全部通過");
+  document.getElementById("result").textContent = log.join("\n");
+})();
+</script></body></html>
