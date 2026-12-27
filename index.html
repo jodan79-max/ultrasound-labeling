@@ -42,6 +42,7 @@
 <div class="app">
   <header><span class="t">超音波影像標註</span><span class="muted" id="who"></span></header>
   <div class="banner muted" id="mode"></div>
+  <div class="banner" id="claim" style="display:none"></div>
   <div class="sticky">
     <div class="viewer"><img id="big" alt="超音波影像"></div>
     <div class="nav">
@@ -155,6 +156,47 @@ function render() {
   });
 }
 
+// 發現別份標註檔時，讓使用者選擇是否併入自己的帳號（只顯示還有未併入內容的檔案）
+async function refreshClaims() {
+  var box = $("claim");
+  box.style.display = "none"; box.innerHTML = "";
+  if (!backend.listOtherLabelFiles) return;
+  var files = [];
+  try { files = (await backend.listOtherLabelFiles()).filter(function (f) { return f.pending > 0; }); } catch (e) { return; }
+  if (!files.length) return;
+  var t = document.createElement("p");
+  t.className = "muted"; t.style.margin = "0 0 6px";
+  t.textContent = "發現其他標註檔。如果其中有你自己先前（例如在電腦版）標的，可以併入你的帳號繼續使用：";
+  box.appendChild(t);
+  files.forEach(function (f) {
+    var b = document.createElement("button");
+    b.className = "btn"; b.style.cssText = "width:100%;margin:4px 0;text-align:left";
+    b.textContent = "併入「" + f.labeler + "」的標註（" + f.count + " 張）";
+    b.onclick = function () { claim(f); };
+    box.appendChild(b);
+  });
+  box.style.display = "block";
+}
+
+async function claim(f) {
+  var ok = confirm("要把「" + f.labeler + "」的 " + f.count + " 張標註併入你的帳號嗎？\n\n" +
+    "• 只有那是你自己標的才應該併入。\n" +
+    "• 併入後，這些標註會算在你的名下，並保留原始標註時間與來源。\n" +
+    "• 若要比較不同人的標註一致性，請不要併入別人的標註。\n" +
+    "• 原本那份檔案不會被修改或刪除。");
+  if (!ok) return;
+  try {
+    var n = await backend.claimLabels(f.id);
+    LAB = await backend.loadMyLabels();
+    lastMsg = "已併入 " + n + " 筆標註";
+    var first = IM.findIndex(function (x) { return !LAB[x.id]; });
+    if (first >= 0 && LAB[IM[idx].id]) idx = first;   // 目前這張已有標註，就跳到第一張還沒標的
+    pend = {};
+    render();
+    refreshClaims();
+  } catch (e) { $("status").textContent = "併入失敗：" + e.message; }
+}
+
 // 選細項或品質；兩個都選了就自動存檔並跳下一張
 async function pick(kind, value) {
   lastMsg = "";
@@ -217,6 +259,7 @@ async function start() {
   var first = IM.findIndex(function (x) { return !LAB[x.id]; });
   idx = first >= 0 ? first : 0;
   catId = CL.categories[0].id;
+  refreshClaims();
   $("prev").onclick = function () { go(-1); };
   $("next").onclick = function () { go(1); };
   $("onlyTodo").onchange = render;
@@ -239,6 +282,13 @@ async function selftest() {
   click('.it[data-item=BR_TC]'); await wait();               // 先選細項（品質順序對調）
   click('.q[data-q=poor]'); await wait();
   log.push("共標註張數：" + Object.keys(LAB).length);
+  // 併入測試：示範用的「另一份標註檔」有 3 筆，原本只有前面標的 2 筆
+  var before = Object.keys(LAB).length;
+  var n1 = await backend.claimLabels("demo-other"); LAB = await backend.loadMyLabels();
+  var n2 = await backend.claimLabels("demo-other");
+  log.push("併入：第一次新增 " + n1 + " 筆、第二次新增 " + n2 + " 筆（重複併入不會重複加）");
+  log.push("併入後已標張數：" + before + " → " + Object.keys(LAB).length);
+  log.push("併入後 DEMO-003：" + JSON.stringify(LAB["DEMO-003"] && { item: LAB["DEMO-003"].item_id, from: LAB["DEMO-003"].claimed_from, who: LAB["DEMO-003"].labeler }));
   var csv = backend.exportCsv();
   log.push("CSV 第一行：" + csv.slice(1).split("\r\n")[0]);
   log.push("CSV 開頭有 BOM：" + (csv.charCodeAt(0) === 0xFEFF));

@@ -22,7 +22,14 @@ var DriveBackend = (function () {
         if (!client) {
           client = google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: SCOPE, callback: function () {} });
         }
-        client.callback = function (r) { r.error ? reject(new Error("登入失敗：" + r.error)) : resolve(r.access_token); };
+        client.callback = function (r) {
+          if (r.error) return reject(new Error("登入失敗：" + r.error));
+          // Google 授權畫面的每一項權限都可以被取消勾選；少勾就會在讀 Drive 時出現 403
+          if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE.split(" ")[0], SCOPE.split(" ")[1])) {
+            return reject(new Error("授權不完整：請重新登入，並在 Google 的授權畫面把所有權限都勾選起來（特別是「Google 雲端硬碟」那一項）。"));
+          }
+          resolve(r.access_token);
+        };
         client.error_callback = function (e) { reject(new Error("登入被取消或視窗被擋住（" + (e && e.type) + "）")); };
         client.requestAccessToken({ prompt: interactive ? "select_account" : "" });
       });
@@ -47,7 +54,8 @@ var DriveBackend = (function () {
       }
       if (!r.ok) {
         var t = ""; try { t = (await r.text()).slice(0, 200); } catch (e) {}
-        throw new Error("Drive 回應錯誤 " + r.status + " " + t);
+        var what = String(url).replace(/^https:\/\/www\.googleapis\.com/, "").split("?")[0].replace(/\/files\/[^/]+/, "/files/…");
+        throw new Error("Google 回應錯誤 " + r.status + "（" + what + "）" + t);
       }
       return r;
     }
@@ -162,6 +170,39 @@ var DriveBackend = (function () {
       },
 
       async loadMyLabels() { return LabelsLib.latest(S.rows); },
+
+      // 列出「別人名下」的標註檔：標註者名稱、影像張數、以及還沒併入我帳號的筆數（pending）
+      async listOtherLabelFiles() {
+        if (!S.labelsFolder) return [];
+        var files = await list("'" + qs(S.labelsFolder.id) + "' in parents and trashed=false");
+        var out = [];
+        for (var f of files) {
+          if (!/\.csv$/i.test(f.name) || (S.labelsFile && f.id === S.labelsFile.id)) continue;
+          var rows = LabelsLib.parse(await readText(f.id));
+          var who = (rows.find(function (r) { return r.labeler; }) || {}).labeler || f.name.replace(/\.csv$/i, "");
+          var total = Object.keys(LabelsLib.latest(rows)).length;
+          if (total) out.push({ id: f.id, labeler: who, count: total, pending: LabelsLib.claim(S.rows, rows, S.email, who).added });
+        }
+        return out;
+      },
+
+      // 把某份標註檔併入我的帳號（保留原始時間，記錄來源；重複併入不會重複加）。回傳新增幾筆
+      claimLabels(fileId) {
+        var job = queue.then(async function () {
+          if (S.labelsFile) S.rows = LabelsLib.parse(await readText(S.labelsFile.id));
+          var rows = LabelsLib.parse(await readText(fileId));
+          var who = (rows.find(function (r) { return r.labeler; }) || {}).labeler || "";
+          var c = LabelsLib.claim(S.rows, rows, S.email, who);
+          if (!c.added) return 0;
+          if (!S.labelsFolder) S.labelsFolder = await makeFolder(S.root.id, "labels");
+          var f = await putText(S.labelsFile, S.labelsFolder.id, LabelsLib.safeName(S.email) + ".csv", LabelsLib.serialize(c.rows));
+          S.labelsFile = { id: f.id, name: f.name };
+          S.rows = c.rows;
+          return c.added;
+        });
+        queue = job.catch(function () {});
+        return job;
+      },
 
       // 新增一筆標註並存回 Drive（排隊執行；失敗時不留下半筆資料）
       saveLabel(imageId, itemId, quality) {

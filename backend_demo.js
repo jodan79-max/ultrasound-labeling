@@ -18,6 +18,13 @@ var DemoBackend = (function () {
     return c.toDataURL("image/jpeg", 0.8);
   }
 
+  // 示範用：假裝這是「同一個人先前在電腦版標的」另一份標註檔
+  var OTHER = [
+    { image_id: "DEMO-001", item_id: "BR_TV", quality: "good", labeler: "Dr. Demo", labeled_at: "2026-12-01T09:00:00", device: "desktop" },
+    { image_id: "DEMO-002", item_id: "BR_TC", quality: "ok", labeler: "Dr. Demo", labeled_at: "2026-12-01T09:00:10", device: "desktop" },
+    { image_id: "DEMO-003", item_id: "OTHER", quality: "poor", labeler: "Dr. Demo", labeled_at: "2026-12-01T09:00:20", device: "desktop" },
+  ];
+
   function loadRows() {
     try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; }
   }
@@ -34,6 +41,15 @@ var DemoBackend = (function () {
       return out;
     },
     async getUrl(img) { return img.url; },
+    async listOtherLabelFiles() {
+      var c = LabelsLib.claim(loadRows(), OTHER, "Demo", "Dr. Demo");
+      return [{ id: "demo-other", labeler: "Dr. Demo", count: 3, pending: c.added }];
+    },
+    async claimLabels() {
+      var c = LabelsLib.claim(loadRows(), OTHER, "Demo", "Dr. Demo");
+      if (c.added) saveRows(c.rows);
+      return c.added;
+    },
     async loadMyLabels() { return LabelsLib.latest(loadRows()); },
     async saveLabel(imageId, itemId, quality) {
       saveRows(LabelsLib.addRow(loadRows(), imageId, itemId, quality, "Demo", "mobile"));

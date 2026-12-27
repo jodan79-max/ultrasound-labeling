@@ -1,8 +1,9 @@
 // 標註檔（labels/<標註者>.csv）的讀寫邏輯。格式必須和電腦版（core/labels.py）完全一致：
-// 欄位 image_id,item_id,quality,labeler,labeled_at,device；檔案開頭有 BOM；換行用 \r\n。
+// 欄位 image_id,item_id,quality,labeler,labeled_at,device,claimed_from；檔案開頭有 BOM；換行用 \r\n。
+// claimed_from：這筆是「併入」自哪位標註者的檔案（沒有併入就留空）。
 // 這個檔案不依賴瀏覽器，所以可以單獨測試。
 var LabelsLib = (function () {
-  var FIELDS = ["image_id", "item_id", "quality", "labeler", "labeled_at", "device"];
+  var FIELDS = ["image_id", "item_id", "quality", "labeler", "labeled_at", "device", "claimed_from"];
 
   // 讀 CSV 文字 → 物件陣列（支援引號、欄位內逗號與換行）
   function parse(text) {
@@ -63,9 +64,33 @@ var LabelsLib = (function () {
     return d;
   }
 
+  // 併入別份標註檔（例如同一個人先前在電腦版標的）：
+  // 每一筆都改記在 myName 名下，保留原始標註時間，並在 claimed_from 記錄來源；
+  // 已經併入過的筆（同影像、同細項、同品質、同時間、同來源）不會重複加入；
+  // 合併後依標註時間排序（時間相同維持原順序），所以每張影像仍是「最新的一筆」為準。
+  // 回傳 { rows: 合併後完整陣列, added: 新增幾筆 }
+  function claim(myRows, otherRows, myName, fallbackFrom) {
+    var seen = {};
+    myRows.forEach(function (r) { if (r.claimed_from) seen[[r.image_id, r.item_id, r.quality, r.labeled_at, r.claimed_from].join("|")] = true; });
+    var out = myRows.slice(), added = 0;
+    otherRows.forEach(function (r) {
+      if (!r.image_id) return;
+      var from = r.claimed_from || r.labeler || fallbackFrom || "";
+      var key = [r.image_id, r.item_id, r.quality, r.labeled_at, from].join("|");
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ image_id: r.image_id, item_id: r.item_id, quality: r.quality, labeler: myName,
+                 labeled_at: r.labeled_at, device: r.device || "", claimed_from: from });
+      added++;
+    });
+    var idx = out.map(function (r, i) { return [r, i]; });
+    idx.sort(function (a, b) { return a[0].labeled_at < b[0].labeled_at ? -1 : a[0].labeled_at > b[0].labeled_at ? 1 : a[1] - b[1]; });
+    return { rows: idx.map(function (x) { return x[0]; }), added: added };
+  }
+
   // 檔名用的安全名稱（和 core/storage.py 的 safe_name 相同規則）
   function safeName(s) { return (s || "unknown").replace(/[^A-Za-z0-9_\-@.]+/g, "_"); }
 
-  return { FIELDS: FIELDS, parse: parse, serialize: serialize, nowIso: nowIso, addRow: addRow, latest: latest, safeName: safeName };
+  return { FIELDS: FIELDS, parse: parse, serialize: serialize, nowIso: nowIso, addRow: addRow, latest: latest, claim: claim, safeName: safeName };
 })();
 if (typeof module !== "undefined") module.exports = LabelsLib;
