@@ -51,6 +51,7 @@ var DriveBackend = (function () {
     // 呼叫 Apps Script（text/plain 免預檢）。憑證過期時靜默更新後重試一次。
     var SCRIPT_ERRORS = {
       not_in_list: "你的帳號不在標註者名單內，請聯絡管理者（把你登入用的 Google 信箱告訴管理者）。",
+      reason_required: "併入前必須選擇理由。", self_claim: "不能併入自己的標註檔。", source_not_found: "找不到要併入的標註檔，請重新整理。",
       wrong_client: "登入憑證不是發給這個網頁的，請重新整理後再登入。",
       token_invalid: "登入憑證無效，請重新登入。", token_expired: "登入已過期，請重新登入。",
       no_email_scope: "授權不完整：請重新登入，並勾選「查看你的電子郵件」。",
@@ -211,7 +212,11 @@ var DriveBackend = (function () {
 
       // 列出「別人名下」的標註檔：標註者名稱、影像張數、以及還沒併入我帳號的筆數（pending）
       async listOtherLabelFiles() {
-        if (viaScript || !S.labelsFolder) return [];     // 路 B：標註檔在研究帳號手上，標註者看不到別人的
+        if (viaScript) {          // 路 B：由 Apps Script 列出其他標註者的檔案（代號與張數；看不到內容）
+          var lo = await script({ action: "list_others" });
+          return lo.others.map(function (o) { return { id: o.source, labeler: o.labeler, count: o.count, pending: o.pending }; });
+        }
+        if (!S.labelsFolder) return [];
         var files = await list("'" + qs(S.labelsFolder.id) + "' in parents and trashed=false");
         var out = [];
         for (var f of files) {
@@ -225,13 +230,23 @@ var DriveBackend = (function () {
       },
 
       // 把某份標註檔併入我的帳號（保留原始時間，記錄來源；重複併入不會重複加）。回傳新增幾筆
-      claimLabels(fileId) {
-        if (viaScript) return Promise.reject(new Error("目前的存檔方式不支援併入舊標註，請聯絡管理者。"));
+      // reason：併入理由（一定要有）：wrong_account＝我用錯帳號登入；relay＝多人接力標註
+      claimLabels(fileId, reason) {
+        if (!reason || !LabelsLib.CLAIM_REASONS[reason]) return Promise.reject(new Error("併入前必須選擇理由"));
+        if (viaScript) {          // 路 B：由 Apps Script 在研究帳號端併入，成功後以伺服器回傳的內容為準
+          var sj = queue.then(async function () {
+            var r = await script({ action: "claim", source: fileId, reason: reason });
+            S.rows = LabelsLib.parse(r.csv || "");
+            return r.added;
+          });
+          queue = sj.catch(function () {});
+          return sj;
+        }
         var job = queue.then(async function () {
           if (S.labelsFile) S.rows = LabelsLib.parse(await readText(S.labelsFile.id));
           var rows = LabelsLib.parse(await readText(fileId));
           var who = (rows.find(function (r) { return r.labeler; }) || {}).labeler || "";
-          var c = LabelsLib.claim(S.rows, rows, S.email, who);
+          var c = LabelsLib.claim(S.rows, rows, S.email, who, reason);
           if (!c.added) return 0;
           if (!S.labelsFolder) S.labelsFolder = await makeFolder(S.root.id, "labels");
           var f = await putText(S.labelsFile, S.labelsFolder.id, LabelsLib.safeName(S.email) + ".csv", LabelsLib.serialize(c.rows));

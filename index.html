@@ -35,6 +35,9 @@
   .it.sel { background:var(--accent); color:#fff; border-color:var(--accent); }
   .it .n { float:right; opacity:.7; font-size:13px; }
   .done { color:var(--good); font-weight:700; }
+  .ov { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .dlg { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; max-width:480px; width:100%; max-height:90vh; overflow:auto; }
+  .dlg label.r { display:flex; gap:10px; align-items:flex-start; margin:10px 0; padding:10px; border:1px solid var(--line); border-radius:10px; }
   .banner { background:var(--card); border:1px dashed var(--line); border-radius:10px; padding:8px 12px; margin-bottom:8px; }
 </style>
 </head>
@@ -168,7 +171,7 @@ async function refreshClaims() {
   if (!files.length) return;
   var t = document.createElement("p");
   t.className = "muted"; t.style.margin = "0 0 6px";
-  t.textContent = "發現其他標註檔。如果其中有你自己先前（例如在電腦版）標的，可以併入你的帳號繼續使用：";
+  t.textContent = "有其他標註者的標註。併入時需要說明理由（可能影響獨立標註）：";
   box.appendChild(t);
   files.forEach(function (f) {
     var b = document.createElement("button");
@@ -180,17 +183,42 @@ async function refreshClaims() {
   box.style.display = "block";
 }
 
+// 併入別人的標註前的警示：說明可能影響獨立標註，並要求二選一的理由（理由會記在資料上）
+function askClaimReason(f) {
+  return new Promise(function (resolve) {
+    var ov = document.createElement("div"); ov.className = "ov";
+    var d = document.createElement("div"); d.className = "dlg";
+    var h = document.createElement("p"); h.innerHTML = "<b>⚠ 這可能影響獨立標註</b>";
+    var p = document.createElement("p"); p.className = "muted";
+    p.textContent = "你要把「" + f.labeler + "」的 " + f.count + " 張標註併入你的帳號。併入後，這些標註會算在你的名下，並保留原始標註時間、來源與你選的理由；原本那份檔案不會被修改。請選擇理由：";
+    d.appendChild(h); d.appendChild(p);
+    var chosen = "";
+    var keys = Object.keys(LabelsLib.CLAIM_REASONS);
+    var ok = document.createElement("button"); ok.className = "btn"; ok.textContent = "確定併入"; ok.disabled = true;
+    keys.forEach(function (k) {
+      var l = document.createElement("label"); l.className = "r";
+      var i = document.createElement("input"); i.type = "radio"; i.name = "claimReason"; i.value = k;
+      i.onchange = function () { chosen = k; ok.disabled = false; };
+      var t = document.createElement("span"); t.textContent = LabelsLib.CLAIM_REASONS[k];
+      l.appendChild(i); l.appendChild(t); d.appendChild(l);
+    });
+    var row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:8px";
+    var cancel = document.createElement("button"); cancel.className = "btn"; cancel.textContent = "取消";
+    function close(v) { document.body.removeChild(ov); resolve(v); }
+    cancel.onclick = function () { close(""); };
+    ok.onclick = function () { if (chosen) close(chosen); };
+    row.appendChild(cancel); row.appendChild(ok); d.appendChild(row);
+    ov.appendChild(d); document.body.appendChild(ov);
+  });
+}
+
 async function claim(f) {
   await queue.flush();
   if (queue.hasUnsaved()) { alert("還有標註沒有存成功，請先點右上角的提示重試，成功後再併入。"); return; }
-  var ok = confirm("要把「" + f.labeler + "」的 " + f.count + " 張標註併入你的帳號嗎？\n\n" +
-    "• 只有那是你自己標的才應該併入。\n" +
-    "• 併入後，這些標註會算在你的名下，並保留原始標註時間與來源。\n" +
-    "• 若要比較不同人的標註一致性，請不要併入別人的標註。\n" +
-    "• 原本那份檔案不會被修改或刪除。");
-  if (!ok) return;
+  var reason = await askClaimReason(f);       // 一定要選理由才能繼續；取消就什麼都不做
+  if (!reason) return;
   try {
-    var n = await backend.claimLabels(f.id);
+    var n = await backend.claimLabels(f.id, reason);
     LAB = await backend.loadMyLabels();
     lastMsg = "已併入 " + n + " 筆標註";
     var first = IM.findIndex(function (x) { return !LAB[x.id]; });
@@ -289,7 +317,9 @@ async function start() {
   $("next").onclick = function () { go(1); };
   $("onlyTodo").onchange = render;
   render();
-  if (location.search.indexOf("selftest") >= 0) selftest();
+  if (location.search.indexOf("selftest") >= 0) selftest().catch(function (e) {
+    var d = document.createElement("pre"); d.id = "selftest"; d.textContent = "自動測試中途出錯：" + e.message + " " + (e.stack || "").split("\n")[0]; document.body.appendChild(d);
+  });
 }
 if (demo) start(); else showLogin();
 
@@ -313,8 +343,23 @@ async function selftest() {
   // 併入測試：示範用的「另一份標註檔」有 3 筆，原本只有前面標的 2 筆
   var before = Object.keys(LAB).length;
   await queue.flush();                                     // 先等背景存檔結束
-  var n1 = await backend.claimLabels("demo-other"); LAB = await backend.loadMyLabels();
-  var n2 = await backend.claimLabels("demo-other");
+  // 真的用畫面操作：按「併入」→ 出現警示 → 沒選理由時「確定併入」不能按 → 選理由後才能按
+  await refreshClaims();
+  click('#claim button'); await wait();
+  var dlgOpen = !!document.querySelector(".ov .dlg");
+  var okBtn = document.querySelectorAll(".ov .dlg button")[1];
+  var radios = document.querySelectorAll(".ov input[type=radio]");
+  log.push("併入警示：對話框出現 " + dlgOpen + "；理由選項 " + radios.length + " 個；未選理由時確定鍵停用 " + okBtn.disabled);
+  radios[1].click(); await wait();
+  log.push("選了理由後確定鍵可按：" + !okBtn.disabled);
+  okBtn.click(); await new Promise(function (r) { setTimeout(r, 200); });
+  LAB = await backend.loadMyLabels();
+  var n1 = Object.keys(LAB).length - before;     // 畫面併入後新增的張數（DEMO-003 是新的一張）
+  var n2 = await backend.claimLabels("demo-other", "relay");
+  var rsn = LabelsLib.parse(backend.exportCsv());
+  log.push("併入的筆記錄了理由：" + JSON.stringify(rsn.filter(function (r) { return r.claimed_from; }).map(function (r) { return r.claim_reason; })));
+  var noReason = ""; try { await backend.claimLabels("demo-other", ""); } catch (e) { noReason = e.message; }
+  log.push("沒給理由時後端拒絕：" + noReason);
   log.push("併入：第一次新增 " + n1 + " 筆、第二次新增 " + n2 + " 筆（重複併入不會重複加）");
   log.push("併入後已標張數：" + before + " → " + Object.keys(LAB).length);
   log.push("併入後 DEMO-003：" + JSON.stringify(LAB["DEMO-003"] && { item: LAB["DEMO-003"].item_id, from: LAB["DEMO-003"].claimed_from, who: LAB["DEMO-003"].labeler }));

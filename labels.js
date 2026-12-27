@@ -1,9 +1,11 @@
 // 標註檔（labels/<標註者>.csv）的讀寫邏輯。格式必須和電腦版（core/labels.py）完全一致：
-// 欄位 image_id,item_id,quality,labeler,labeled_at,device,claimed_from；檔案開頭有 BOM；換行用 \r\n。
+// 欄位 image_id,item_id,quality,labeler,labeled_at,device,claimed_from,claim_reason；檔案開頭有 BOM；換行用 \r\n。
 // claimed_from：這筆是「併入」自哪位標註者的檔案（沒有併入就留空）。
+// claim_reason：併入時使用者選的理由：wrong_account（我用錯帳號登入，這筆本來就是我標的）／relay（這個檢查需要多人接力標註）。
 // 這個檔案不依賴瀏覽器，所以可以單獨測試。
 var LabelsLib = (function () {
-  var FIELDS = ["image_id", "item_id", "quality", "labeler", "labeled_at", "device", "claimed_from"];
+  var FIELDS = ["image_id", "item_id", "quality", "labeler", "labeled_at", "device", "claimed_from", "claim_reason"];
+  var CLAIM_REASONS = { wrong_account: "我使用錯誤帳號登入，這一筆標註應該是我標的", relay: "這個檢查需要多人接力標註" };
 
   // 讀 CSV 文字 → 物件陣列（支援引號、欄位內逗號與換行）
   function parse(text) {
@@ -69,7 +71,7 @@ var LabelsLib = (function () {
   // 已經併入過的筆（同影像、同細項、同品質、同時間、同來源）不會重複加入；
   // 合併後依標註時間排序（時間相同維持原順序），所以每張影像仍是「最新的一筆」為準。
   // 回傳 { rows: 合併後完整陣列, added: 新增幾筆 }
-  function claim(myRows, otherRows, myName, fallbackFrom) {
+  function claim(myRows, otherRows, myName, fallbackFrom, reason) {
     var seen = {};
     myRows.forEach(function (r) { if (r.claimed_from) seen[[r.image_id, r.item_id, r.quality, r.labeled_at, r.claimed_from].join("|")] = true; });
     var out = myRows.slice(), added = 0;
@@ -80,7 +82,7 @@ var LabelsLib = (function () {
       if (seen[key]) return;
       seen[key] = true;
       out.push({ image_id: r.image_id, item_id: r.item_id, quality: r.quality, labeler: myName,
-                 labeled_at: r.labeled_at, device: r.device || "", claimed_from: from });
+                 labeled_at: r.labeled_at, device: r.device || "", claimed_from: from, claim_reason: reason || "" });
       added++;
     });
     var idx = out.map(function (r, i) { return [r, i]; });
@@ -91,6 +93,6 @@ var LabelsLib = (function () {
   // 檔名用的安全名稱（和 core/storage.py 的 safe_name 相同規則）
   function safeName(s) { return (s || "unknown").replace(/[^A-Za-z0-9_\-@.]+/g, "_"); }
 
-  return { FIELDS: FIELDS, parse: parse, serialize: serialize, nowIso: nowIso, addRow: addRow, latest: latest, claim: claim, safeName: safeName };
+  return { FIELDS: FIELDS, parse: parse, serialize: serialize, nowIso: nowIso, addRow: addRow, latest: latest, claim: claim, safeName: safeName, CLAIM_REASONS: CLAIM_REASONS };
 })();
 if (typeof module !== "undefined") module.exports = LabelsLib;

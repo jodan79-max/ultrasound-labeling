@@ -141,18 +141,21 @@ function labelNodes() { return nodes.filter(function (n) { return n.name === "Dr
     check("列出別人名下的標註檔（不含自己的）", others.length === 1 && others[0].labeler === "Dr. Chen Yu Husan" && others[0].count === 2 && others[0].pending === 2,
       JSON.stringify(others));
     var beforeRows = LabelsLib.parse(labelNodes()[0].content).length;
-    var added = await be.claimLabels(others[0].id);
+    var added = await be.claimLabels(others[0].id, "wrong_account");
     var after = LabelsLib.parse(labelNodes()[0].content);
     check("併入：新增 2 筆，原有的都還在", added === 2 && after.length === beforeRows + 2, "新增 " + added + "、共 " + after.length + " 筆");
     var c3 = after.filter(function (r) { return r.claimed_from; });
     check("併入的筆記在自己名下、保留原始時間並記錄來源", c3.length === 2 && c3.every(function (r) { return r.labeler === "Dr.Test@example.com" && r.claimed_from === "Dr. Chen Yu Husan" && r.labeled_at.indexOf("2026-12-01") === 0; }));
+    check("併入的筆記錄了理由 wrong_account", c3.every(function (r) { return r.claim_reason === "wrong_account"; }));
+    var noR = ""; try { await be.claimLabels(others[0].id, ""); } catch (e) { noR = e.message; }
+    check("沒給理由時拒絕併入", noR.indexOf("理由") >= 0, noR);
     var mine = await be.loadMyLabels();
     check("我較晚標的仍勝出，沒被舊標註蓋掉", mine["P0001-E01-001"].item_id !== "GEN_LIE", mine["P0001-E01-001"].item_id);
-    check("重複併入不再新增", (await be.claimLabels(others[0].id)) === 0 && LabelsLib.parse(labelNodes()[0].content).length === after.length);
+    check("重複併入不再新增", (await be.claimLabels(others[0].id, "wrong_account")) === 0 && LabelsLib.parse(labelNodes()[0].content).length === after.length);
     var again = await be.listOtherLabelFiles();
     check("併入後不再列為待併入", again[0].pending === 0);
     var lastSave = labelNodes()[0].content;
-    check("存檔含新欄位 claimed_from 且格式正確", lastSave.split("\r\n")[0] === "﻿image_id,item_id,quality,labeler,labeled_at,device,claimed_from");
+    check("存檔含新欄位 claimed_from 且格式正確", lastSave.split("\r\n")[0] === "﻿image_id,item_id,quality,labeler,labeled_at,device,claimed_from,claim_reason");
     check("原本那份檔案沒有被改動", nodes.find(function (n) { return n.name === "Dr._Chen_Yu_Husan.csv"; }).content.split("\r\n").length === 4);
 
     // 最重要：整個過程沒有碰過 01_原始資料

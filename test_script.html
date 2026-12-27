@@ -39,6 +39,18 @@ function scriptHandler(body) {
     body.items.forEach(function (it) { rows = LabelsLib.addRow(rows, it.imageId, it.itemId, it.quality, alias, "mobile", it.at); });
     STORE[alias] = rows; return resp({ ok: true, added: body.items.length });
   }
+  if (body.action === "list_others") {
+    return resp({ ok: true, others: Object.keys(STORE).filter(function (a) { return a !== alias; }).map(function (a) {
+      var c = LabelsLib.claim(STORE[alias] || [], STORE[a], alias, a, "x");
+      return { source: a, labeler: a, count: Object.keys(LabelsLib.latest(STORE[a])).length, pending: c.added }; }) });
+  }
+  if (body.action === "claim") {
+    if (["wrong_account", "relay"].indexOf(body.reason) < 0) return resp({ ok: false, error: "reason_required" });
+    if (!STORE[body.source]) return resp({ ok: false, error: "source_not_found" });
+    var c2 = LabelsLib.claim(STORE[alias] || [], STORE[body.source], alias, body.source, body.reason);
+    STORE[alias] = c2.rows;
+    return resp({ ok: true, added: c2.added, csv: LabelsLib.serialize(c2.rows) });
+  }
   return resp({ ok: false, error: "unknown_action" });
 }
 async function fakeFetch(url, init) {
@@ -84,10 +96,18 @@ function mk(tok) { var t = 0; return DriveBackend.create({ scriptUrl: SCRIPT, fe
     var mine = await be2.loadMyLabels();
     check("重新登入讀回自己的標註", mine["P0001-E01-001"].item_id === "BR_TV");
     check("看不到別人的標註", Object.keys(mine).length === 2 && STORE["技術員B"].length === 1);
-    check("不會列出別人的檔案、也不能併入", (await be2.listOtherLabelFiles()).length === 0);
-    var cm = ""; try { await be2.claimLabels("x"); } catch (e) { cm = e.message; }
-    check("併入功能在路 B 下被明確拒絕", cm.indexOf("不支援") >= 0, cm);
-
+    check("標註者看到的是別人檔案的代號與張數，不是內容", JSON.stringify(await be2.listOtherLabelFiles()) === JSON.stringify([{ id: "技術員B", labeler: "技術員B", count: 1, pending: 1 }]));
+    var noR = ""; try { await be2.claimLabels("技術員B", ""); } catch (e) { noR = e.message; }
+    check("沒給理由時網頁端就拒絕", noR.indexOf("理由") >= 0, noR);
+    var calls0 = SCRIPT_CALLS.length;
+    var srvNoR = await (await fakeFetch(SCRIPT, { method: "POST", body: JSON.stringify({ action: "claim", token: "tokA2", source: "技術員B", reason: "" }) })).json();
+    check("伺服器端也拒絕沒有理由的併入", srvNoR.ok === false && srvNoR.error === "reason_required");
+    var n = await be2.claimLabels("技術員B", "relay");
+    var m2 = await be2.loadMyLabels();
+    check("接力併入成功：新增 1 筆，記在自己名下並保留來源與理由", n === 1 && m2["P0001-E01-001"].labeler === "技術員A" && m2["P0001-E01-001"].claimed_from === "技術員B" && m2["P0001-E01-001"].claim_reason === "relay", JSON.stringify(m2["P0001-E01-001"]));
+    check("別人的原檔沒被改動", STORE["技術員B"].length === 1 && !STORE["技術員B"][0].claimed_from);
+    check("重複併入不會重複加", (await be2.claimLabels("技術員B", "relay")) === 0);
+    check("併入後不再列為待併入", (await be2.listOtherLabelFiles())[0].pending === 0);
     // 不在名單
     var msg = ""; try { await mk("tokZ").init(); } catch (e) { msg = e.message; }
     check("不在名單：給清楚的白話訊息", msg.indexOf("不在標註者名單") >= 0 && msg.indexOf("管理者") >= 0, msg);
@@ -98,15 +118,15 @@ function mk(tok) { var t = 0; return DriveBackend.create({ scriptUrl: SCRIPT, fe
     await bE.init();
     expireScriptToken = true;
     await bE.saveLabels([{ imageId: "P0001-E01-003", itemId: "OTHER", quality: "ok", at: "2026-12-27T12:00:00" }]);
-    check("憑證過期會自動更新並重試一次", tcount === 2 && STORE["技術員A"].length === 3, "取得憑證 " + tcount + " 次");
+    check("憑證過期會自動更新並重試一次", tcount === 2 && STORE["技術員A"].length === 4, "取得憑證 " + tcount + " 次");
 
     // 暫時失敗：整批不留半筆；搭配背景佇列重試後成功
     failNext = 1;
     var failedOnce = false; try { await bE.saveLabels([{ imageId: "P0001-E01-001", itemId: "BR_CC", quality: "good", at: "2026-12-27T12:01:00" }]); } catch (e) { failedOnce = true; }
-    check("伺服器出錯時回報失敗，本機與伺服器都不留半筆", failedOnce && STORE["技術員A"].length === 3 && (await bE.loadMyLabels())["P0001-E01-001"].item_id === "BR_TV");
+    check("伺服器出錯時回報失敗，本機與伺服器都不留半筆", failedOnce && STORE["技術員A"].length === 4);
     var q = SaveQueue.create(bE, { delays: [1, 1, 1], sleep: function () { return Promise.resolve(); } });
     failNext = 2; q.add("P0001-E01-001", "BR_CC", "good"); await q.flush();
-    check("背景佇列遇到暫時失敗會重試到成功", q.state().failed === 0 && q.state().saved === 1 && STORE["技術員A"].length === 4, JSON.stringify(q.state()));
+    check("背景佇列遇到暫時失敗會重試到成功", q.state().failed === 0 && q.state().saved === 1 && STORE["技術員A"].length === 5, JSON.stringify(q.state()));
 
     // 安全：Drive 只有讀取；沒碰 01；請求都不帶信箱到網址
     var drive = REQS.filter(function (r) { return !r.script; });

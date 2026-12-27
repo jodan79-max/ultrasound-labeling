@@ -45,8 +45,9 @@ var DemoBackend = (function () {
       var c = LabelsLib.claim(loadRows(), OTHER, "Demo", "Dr. Demo");
       return [{ id: "demo-other", labeler: "Dr. Demo", count: 3, pending: c.added }];
     },
-    async claimLabels() {
-      var c = LabelsLib.claim(loadRows(), OTHER, "Demo", "Dr. Demo");
+    async claimLabels(id, reason) {
+      if (!reason || !LabelsLib.CLAIM_REASONS[reason]) throw new Error("併入前必須選擇理由");
+      var c = LabelsLib.claim(loadRows(), OTHER, "Demo", "Dr. Demo", reason);
       if (c.added) saveRows(c.rows);
       return c.added;
     },
