@@ -198,7 +198,7 @@ function render() {
     b.className = "it" + (pend.item === it.id ? " sel" : ""); b.dataset.item = it.id;
     b.innerHTML = "";
     var n = document.createElement("span"); n.className = "n"; n.textContent = counts[it.id] ? counts[it.id] + " 張" : "";
-    b.appendChild(n); b.appendChild(document.createTextNode(it.name));
+    b.appendChild(n); b.appendChild(document.createTextNode(it.name + (it.optional ? "（非必要）" : "")));
     b.onclick = function () { pick("item", it.id); };
     $("items").appendChild(b);
   });

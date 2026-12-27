@@ -7,27 +7,48 @@
    "items": [
     {
      "id": "GEN_LIE",
-     "name": "Fetus lie and presentation"
+     "name": "Fetus lie and presentation",
+     "optional": false
     },
     {
      "id": "GEN_AFV",
-     "name": "Amniotic fluid volume (AFI)"
+     "name": "Amniotic fluid volume (AFI)",
+     "optional": false
     },
     {
      "id": "GEN_PLAC",
-     "name": "Placenta position, cord insertion, low segment color Doppler"
+     "name": "Placenta position, cord insertion, low segment color Doppler",
+     "optional": false
     },
     {
      "id": "GEN_UTA",
-     "name": "Uterine artery indices"
+     "name": "Uterine artery indices",
+     "optional": false
     },
     {
      "id": "GEN_MYOMA",
-     "name": "Myoma"
+     "name": "Myoma",
+     "optional": false
     },
     {
      "id": "GEN_CX",
-     "name": "Cervical length with color Doppler"
+     "name": "Cervical length with color Doppler",
+     "optional": false
+    },
+    {
+     "id": "GEN_UA",
+     "name": "Umbilical artery indices",
+     "optional": true
+    },
+    {
+     "id": "GEN_MCA",
+     "name": "MCA indices",
+     "optional": true
+    },
+    {
+     "id": "GEN_DV",
+     "name": "Ductus venosus indices",
+     "optional": true
     }
    ]
   },
@@ -38,23 +59,28 @@
    "items": [
     {
      "id": "BR_TV",
-     "name": "Transventricular view (BPD, HC, Vp, CSP)"
+     "name": "Transventricular view (BPD, HC, Vp, CSP)",
+     "optional": false
     },
     {
      "id": "BR_TC",
-     "name": "Transcerebellar view (Cerebellum, CM)"
+     "name": "Transcerebellar view (Cerebellum, CM)",
+     "optional": false
     },
     {
      "id": "BR_POF",
-     "name": "POF"
+     "name": "POF",
+     "optional": false
     },
     {
      "id": "BR_4V",
-     "name": "4th ventricle"
+     "name": "4th ventricle",
+     "optional": false
     },
     {
      "id": "BR_CC",
-     "name": "Corpus callosum (CC)"
+     "name": "Corpus callosum (CC)",
+     "optional": false
     }
    ]
   },
@@ -65,23 +91,28 @@
    "items": [
     {
      "id": "FA_LIP",
-     "name": "Lip"
+     "name": "Lip",
+     "optional": false
     },
     {
      "id": "FA_UMAX",
-     "name": "Upper maxilla"
+     "name": "Upper maxilla",
+     "optional": false
     },
     {
      "id": "FA_LMAX",
-     "name": "Lower maxilla"
+     "name": "Lower maxilla",
+     "optional": false
     },
     {
      "id": "FA_PAL",
-     "name": "Posterior edge of upper palate"
+     "name": "Posterior edge of upper palate",
+     "optional": false
     },
     {
      "id": "FA_PROF",
-     "name": "Facial profile"
+     "name": "Facial profile",
+     "optional": false
     }
    ]
   },
@@ -92,15 +123,23 @@
    "items": [
     {
      "id": "CH_CHL",
-     "name": "Chest/Heart/Lung"
+     "name": "Chest/Heart/Lung",
+     "optional": false
     },
     {
      "id": "CH_CLAV",
-     "name": "Clavicle"
+     "name": "Clavicle",
+     "optional": false
     },
     {
      "id": "CH_DIA",
-     "name": "Diaphragm"
+     "name": "Diaphragm",
+     "optional": false
+    },
+    {
+     "id": "CH_SITUS",
+     "name": "Situs",
+     "optional": true
     }
    ]
   },
@@ -111,43 +150,53 @@
    "items": [
     {
      "id": "HE_L4CV",
-     "name": "Lateral four chamber view (L4CV)"
+     "name": "Lateral four chamber view (L4CV)",
+     "optional": false
     },
     {
      "id": "HE_A4CV",
-     "name": "Apical four chamber view (A4CV)"
+     "name": "Apical four chamber view (A4CV)",
+     "optional": false
     },
     {
      "id": "HE_LVOT",
-     "name": "Left ventricular outflow tract (LVOT)"
+     "name": "Left ventricular outflow tract (LVOT)",
+     "optional": false
     },
     {
      "id": "HE_RVOT",
-     "name": "Right ventricular outflow tract (RVOT)"
+     "name": "Right ventricular outflow tract (RVOT)",
+     "optional": false
     },
     {
      "id": "HE_3VV",
-     "name": "Three vessel view (3VV)"
+     "name": "Three vessel view (3VV)",
+     "optional": false
     },
     {
      "id": "HE_3VTV",
-     "name": "Three vessel tracheal view (3VTV)"
+     "name": "Three vessel tracheal view (3VTV)",
+     "optional": false
     },
     {
      "id": "HE_PV",
-     "name": "Pulmonary vein (PV)"
+     "name": "Pulmonary vein (PV)",
+     "optional": false
     },
     {
      "id": "HE_AA",
-     "name": "Aortic arch (AA)"
+     "name": "Aortic arch (AA)",
+     "optional": false
     },
     {
      "id": "HE_DA",
-     "name": "Ductal arch (DA)"
+     "name": "Ductal arch (DA)",
+     "optional": false
     },
     {
      "id": "HE_BC",
-     "name": "Bicaval view (BC)"
+     "name": "Bicaval view (BC)",
+     "optional": false
     }
    ]
   },
@@ -158,27 +207,33 @@
    "items": [
     {
      "id": "AB_AC",
-     "name": "Abdominal circumference (AC)"
+     "name": "Abdominal circumference (AC)",
+     "optional": false
     },
     {
      "id": "AB_GB",
-     "name": "Gallbladder"
+     "name": "Gallbladder",
+     "optional": false
     },
     {
      "id": "AB_PV",
-     "name": "Portal vein"
+     "name": "Portal vein",
+     "optional": false
     },
     {
      "id": "AB_CI",
-     "name": "Cord insertion"
+     "name": "Cord insertion",
+     "optional": false
     },
     {
      "id": "AB_BL",
-     "name": "Bladder"
+     "name": "Bladder",
+     "optional": false
     },
     {
      "id": "AB_BLUA",
-     "name": "Bladder with umbilical artery"
+     "name": "Bladder with umbilical artery",
+     "optional": false
     }
    ]
   },
@@ -189,11 +244,13 @@
    "items": [
     {
      "id": "PE_GEN",
-     "name": "Gender"
+     "name": "Gender",
+     "optional": false
     },
     {
      "id": "PE_ANAL",
-     "name": "Anal pit"
+     "name": "Anal pit",
+     "optional": false
     }
    ]
   },
@@ -204,35 +261,43 @@
    "items": [
     {
      "id": "BA_SPS",
-     "name": "Spine in sagittal view"
+     "name": "Spine in sagittal view",
+     "optional": false
     },
     {
      "id": "BA_CONUS",
-     "name": "Conus medullaris"
+     "name": "Conus medullaris",
+     "optional": false
     },
     {
      "id": "BA_KIDS",
-     "name": "Kidney sagittal view"
+     "name": "Kidney sagittal view",
+     "optional": false
     },
     {
      "id": "BA_ILIAC",
-     "name": "Iliac wing (pelvic bone)"
+     "name": "Iliac wing (pelvic bone)",
+     "optional": false
     },
     {
      "id": "BA_KIDA",
-     "name": "Kidney axial view"
+     "name": "Kidney axial view",
+     "optional": false
     },
     {
      "id": "BA_SPC",
-     "name": "Spine in coronal view"
+     "name": "Spine in coronal view",
+     "optional": false
     },
     {
      "id": "BA_RA",
-     "name": "Renal artery and coronal view of kidney"
+     "name": "Renal artery and coronal view of kidney",
+     "optional": false
     },
     {
      "id": "BA_EAR",
-     "name": "Ear"
+     "name": "Ear",
+     "optional": false
     }
    ]
   },
@@ -243,27 +308,33 @@
    "items": [
     {
      "id": "LI_UARM",
-     "name": "Upper arm"
+     "name": "Upper arm",
+     "optional": false
     },
     {
      "id": "LI_FARM",
-     "name": "Forearm"
+     "name": "Forearm",
+     "optional": false
     },
     {
      "id": "LI_HAND",
-     "name": "Hand"
+     "name": "Hand",
+     "optional": false
     },
     {
      "id": "LI_THIGH",
-     "name": "Thigh (FL)"
+     "name": "Thigh (FL)",
+     "optional": false
     },
     {
      "id": "LI_LEG",
-     "name": "Lower leg"
+     "name": "Lower leg",
+     "optional": false
     },
     {
      "id": "LI_FOOT",
-     "name": "Foot"
+     "name": "Foot",
+     "optional": false
     }
    ]
   }
