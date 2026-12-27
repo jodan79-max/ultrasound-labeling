@@ -51,8 +51,11 @@ var DemoBackend = (function () {
       return c.added;
     },
     async loadMyLabels() { return LabelsLib.latest(loadRows()); },
-    async saveLabel(imageId, itemId, quality) {
-      saveRows(LabelsLib.addRow(loadRows(), imageId, itemId, quality, "Demo", "mobile"));
+    async saveLabel(imageId, itemId, quality) { return this.saveLabels([{ imageId: imageId, itemId: itemId, quality: quality }]); },
+    async saveLabels(items) {
+      var rows = loadRows();
+      items.forEach(function (it) { rows = LabelsLib.addRow(rows, it.imageId, it.itemId, it.quality, "Demo", "mobile", it.at); });
+      saveRows(rows);
     },
     // 示範用：把目前的標註檔內容取出，方便檢查格式
     exportCsv() { return LabelsLib.serialize(loadRows()); },

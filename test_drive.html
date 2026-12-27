@@ -120,6 +120,18 @@ function labelNodes() { return nodes.filter(function (n) { return n.name === "Dr
     await Promise.all([be.saveLabel("P0001-E01-002", "BR_4V", "good"), be.saveLabel("P0001-E01-003", "BR_POF", "good"), be.saveLabel("P0001-E01-001", "FACE_LIP", "good")]);
     check("同時連按 3 次，全部都存到", LabelsLib.parse(labelNodes()[0].content).length === 7);
 
+    // 批次存檔：一次存 3 筆，只讀回一次、上傳一次，順序與時間照傳入的
+    var ups0 = REQS.filter(function (r) { return r.method === "PATCH"; }).length;
+    var n0 = LabelsLib.parse(labelNodes()[0].content).length;
+    await be.saveLabels([
+      { imageId: "P0001-E01-001", itemId: "BR_TV", quality: "good", at: "2026-12-27T10:00:01" },
+      { imageId: "P0001-E01-002", itemId: "BR_TC", quality: "ok", at: "2026-12-27T10:00:02" },
+      { imageId: "P0001-E01-003", itemId: "OTHER", quality: "poor", at: "2026-12-27T10:00:03" }]);
+    var ups1 = REQS.filter(function (r) { return r.method === "PATCH"; }).length;
+    var rows3 = LabelsLib.parse(labelNodes()[0].content);
+    check("批次存檔：3 筆只上傳 1 次", ups1 - ups0 === 1 && rows3.length === n0 + 3, "上傳 " + (ups1 - ups0) + " 次、新增 " + (rows3.length - n0) + " 筆");
+    check("批次存檔：保留使用者按下的時間與順序", rows3[n0].labeled_at === "2026-12-27T10:00:01" && rows3[n0 + 2].labeled_at === "2026-12-27T10:00:03" && rows3[n0 + 2].item_id === "OTHER");
+
     // 併入別人名下的標註檔（例如同一個人先前在電腦版標的，檔名與登入信箱不同）
     var lf = nodes.find(function (n) { return n.name === "labels" && n.mime === FOLDER; });
     add("Dr._Chen_Yu_Husan.csv", "text/csv", lf.id, LabelsLib.serialize([

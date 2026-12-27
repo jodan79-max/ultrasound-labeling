@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>連線速度測試</title>
+<style>
+  body { font-family:-apple-system,"PingFang TC",sans-serif; margin:0; padding:16px; background:#f6f7f9; color:#222; max-width:640px; }
+  button { font-size:16px; padding:10px 16px; border-radius:8px; border:1px solid #1f5fa8; background:#1f5fa8; color:#fff; }
+  input { width:100%; box-sizing:border-box; font-size:14px; padding:8px; margin:4px 0 12px; }
+  pre { background:#fff; border:1px solid #dde2e8; border-radius:8px; padding:10px; white-space:pre-wrap; }
+</style></head><body>
+<h2>路 B：連線速度測試</h2>
+<p>這個頁面只測「手機 → Apps Script → 回來」要多久，<b>不讀也不寫任何影像或標註</b>。</p>
+<label>Apps Script 網址（部署後取得，結尾是 /exec）</label>
+<input id="url" placeholder="https://script.google.com/macros/s/…/exec">
+<p><button id="go">登入並開始測試</button></p>
+<pre id="out">尚未開始。</pre>
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+var out = document.getElementById("out"), urlBox = document.getElementById("url");
+try { urlBox.value = APP_CONFIG.scriptUrl || localStorage.getItem("scriptUrl") || ""; } catch (e) { urlBox.value = APP_CONFIG.scriptUrl || ""; }
+function log(t) { out.textContent += "\n" + t; }
+// 用 text/plain 送出，瀏覽器不需要先做跨網站預檢，會比較快
+async function call(url, body) {
+  var t0 = performance.now();
+  var r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) });
+  var j = await r.json();
+  return { ms: Math.round(performance.now() - t0), j: j };
+}
+function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }); return s[Math.floor(s.length / 2)]; }
+document.getElementById("go").onclick = function () {
+  var url = urlBox.value.trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) { out.textContent = "網址格式不對，應該長得像 https://script.google.com/macros/s/…/exec"; return; }
+  try { localStorage.setItem("scriptUrl", url); } catch (e) {}
+  out.textContent = "登入中…";
+  if (!window.google || !google.accounts) { out.textContent = "Google 登入元件還沒載入，請稍後再按一次。"; return; }
+  // 只要求「信箱」權限，不要求 Drive
+  google.accounts.oauth2.initTokenClient({
+    client_id: APP_CONFIG.clientId, scope: "openid email",
+    callback: async function (resp) {
+      if (resp.error) { out.textContent = "登入失敗：" + resp.error; return; }
+      try {
+        out.textContent = "登入成功，開始測試（第 1 次通常較慢，因為 Apps Script 要先啟動）";
+        var hello = [], ping = [], last = null;
+        for (var i = 0; i < 4; i++) { var h = await call(url, { action: "hello" }); hello.push(h.ms); log("hello #" + (i + 1) + "：" + h.ms + " 毫秒（伺服器內部 " + h.j.server_ms + "）"); }
+        for (var k = 0; k < 4; k++) { var p = await call(url, { action: "ping", token: resp.access_token }); ping.push(p.ms); last = p.j; log("ping  #" + (k + 1) + "：" + p.ms + " 毫秒（伺服器內部 " + p.j.server_ms + "）"); }
+        log("\n結果（扣掉第 1 次的啟動時間）：");
+        log("單純往返 hello 中位數：" + median(hello.slice(1)) + " 毫秒");
+        log("驗證身分 ping 中位數：" + median(ping.slice(1)) + " 毫秒");
+        log("\n伺服器回報：" + (last.ok ? "身分驗證通過" : "沒通過（" + last.error + "）") +
+            "；名單檔" + (last.allowlist_found ? "有找到" : "沒找到") + "；你" + (last.in_list ? "在名單內（代號：" + last.alias + "）" : "不在名單內"));
+        log("你的登入信箱：" + (last.email || "（沒有）"));
+      } catch (err) { log("\n呼叫失敗：" + err + "\n（常見原因：網址貼錯，或部署時「誰可以存取」沒選「所有人」）"); }
+    }
+  }).requestAccessToken();
+};
+</script></body></html>

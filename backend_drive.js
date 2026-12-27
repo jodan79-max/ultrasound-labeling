@@ -1,5 +1,5 @@
 // Google Drive 資料來源：讀 02_研究資料 的影像清單與影像，並把標註存成 labels/<標註者>.csv。
-// 提供和示範版（backend_demo.js）相同的動作：init / listImages / getUrl / loadMyLabels / saveLabel。
+// 提供和示範版（backend_demo.js）相同的動作：init / listImages / getUrl / loadMyLabels / saveLabel(s)。
 //
 // 安全原則：這支程式「只」存取名為 02_研究資料 的資料夾及其底下的檔案，
 // 完全沒有任何讀取 01_原始資料 的動作。
@@ -204,12 +204,17 @@ var DriveBackend = (function () {
         return job;
       },
 
-      // 新增一筆標註並存回 Drive（排隊執行；失敗時不留下半筆資料）
-      saveLabel(imageId, itemId, quality) {
+      // 新增一筆標註並存回 Drive
+      saveLabel(imageId, itemId, quality) { return this.saveLabels([{ imageId: imageId, itemId: itemId, quality: quality }]); },
+
+      // 一次新增多筆標註（只讀回一次、上傳一次；排隊執行；失敗時不留下半批資料）
+      // items = [{imageId, itemId, quality, at}]；at 是使用者按下的時間，沒給就用現在
+      saveLabels(items) {
         var job = queue.then(async function () {
           // 先讀回 Drive 上最新的檔案再附加：同一個帳號若同時用手機和平板，才不會互相蓋掉
           if (S.labelsFile) S.rows = LabelsLib.parse(await readText(S.labelsFile.id));
-          var rows = LabelsLib.addRow(S.rows, imageId, itemId, quality, S.email, "mobile");
+          var rows = S.rows;
+          items.forEach(function (it) { rows = LabelsLib.addRow(rows, it.imageId, it.itemId, it.quality, S.email, "mobile", it.at); });
           var text = LabelsLib.serialize(rows);
           if (!S.labelsFolder) S.labelsFolder = await makeFolder(S.root.id, "labels");
           var f = await putText(S.labelsFile, S.labelsFolder.id, LabelsLib.safeName(S.email) + ".csv", text);

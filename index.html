@@ -40,7 +40,7 @@
 </head>
 <body>
 <div class="app">
-  <header><span class="t">超音波影像標註</span><span class="muted" id="who"></span></header>
+  <header><span class="t">超音波影像標註</span><span id="sync" class="muted"></span><span class="muted" id="who"></span></header>
   <div class="banner muted" id="mode"></div>
   <div class="banner" id="claim" style="display:none"></div>
   <div class="sticky">
@@ -69,6 +69,7 @@
 
 <script src="config.js"></script>
 <script src="labels.js"></script>
+<script src="savequeue.js"></script>
 <script src="backend_demo.js"></script>
 <script src="backend_drive.js"></script>
 <script>
@@ -79,6 +80,7 @@ var CL = null;        // 檢查清單
 var IM = [], LAB = {}, idx = 0;  // 影像、我的標註、目前第幾張
 var pend = {};        // 目前這張已選但還沒存的細項／品質
 var catId = null;     // 目前展開的大類
+var queue = null;     // 背景存檔佇列（登入後建立）
 var lastMsg = "";
 
 function $(id) { return document.getElementById(id); }
@@ -179,6 +181,8 @@ async function refreshClaims() {
 }
 
 async function claim(f) {
+  await queue.flush();
+  if (queue.hasUnsaved()) { alert("還有標註沒有存成功，請先點右上角的提示重試，成功後再併入。"); return; }
   var ok = confirm("要把「" + f.labeler + "」的 " + f.count + " 張標註併入你的帳號嗎？\n\n" +
     "• 只有那是你自己標的才應該併入。\n" +
     "• 併入後，這些標註會算在你的名下，並保留原始標註時間與來源。\n" +
@@ -198,22 +202,40 @@ async function claim(f) {
 }
 
 // 選細項或品質；兩個都選了就自動存檔並跳下一張
-async function pick(kind, value) {
+function pick(kind, value) {
   lastMsg = "";
   pend[kind] = value;
   if (pend.item && pend.quality) {
     var cur = IM[idx];
-    try {
-      await backend.saveLabel(cur.id, pend.item, pend.quality);
-    } catch (e) { $("status").textContent = "存檔失敗：" + e.message; return; }
+    queue.add(cur.id, pend.item, pend.quality);          // 存檔在背景進行，不等網路
     LAB[cur.id] = { item_id: pend.item, quality: pend.quality };
-    lastMsg = "已儲存：" + itemName(pend.item) + "／" + qZh(pend.quality);
+    lastMsg = "已標：" + itemName(pend.item) + "／" + qZh(pend.quality);
     pend = {};
-    go(1, true);
+    go(1, true);                                          // 立刻跳下一張
     return;
   }
   render();
 }
+
+// 右上角的同步狀態：已同步／傳送中／有幾筆沒存成功（點一下重試）
+function renderSync(s) {
+  var el = $("sync");
+  el.onclick = null; el.style.cursor = "";
+  if (s.failed > 0) {
+    el.textContent = "⚠ " + s.failed + " 筆未存成功，點此重試";
+    el.style.color = "var(--poor)"; el.style.cursor = "pointer";
+    el.title = s.lastError || ""; el.onclick = function () { queue.retry(); };
+  } else if (s.pending > 0) {
+    el.textContent = "傳送中 " + s.pending + "…"; el.style.color = "var(--ok)"; el.title = "";
+  } else if (s.saved > 0) {
+    el.textContent = "✓ 已同步"; el.style.color = "var(--good)"; el.title = "";
+  } else { el.textContent = ""; }
+}
+
+// 還有沒存好的標註時，離開或重新整理頁面前先警告
+window.addEventListener("beforeunload", function (e) {
+  if (queue && queue.hasUnsaved()) { e.preventDefault(); e.returnValue = ""; }
+});
 
 function go(d, keepMsg) {
   var list = visible();
@@ -250,6 +272,7 @@ function showLogin() {
 async function start() {
   CL = await (await fetch("checklist.json")).json();
   var info = await backend.init();
+  queue = SaveQueue.create(backend, { onChange: renderSync });
   $("who").textContent = info.labeler;
   $("mode").textContent = backend.name;
   IM = await backend.listImages();
@@ -276,14 +299,18 @@ async function selftest() {
   var first = IM[idx].id;
   click('.chip:nth-child(2)'); await wait();                 // 切到「腦部」
   click('.q[data-q=good]'); await wait();                    // 先選品質
-  click('.it[data-item=BR_TV]'); await wait();               // 再選細項 → 自動存檔、跳下一張
+  click('.it[data-item=BR_TV]');                              // 再選細項 → 立刻跳下一張，存檔在背景
+  var movedNow = IM[idx].id !== first;                        // 就在按下的同一瞬間檢查，沒有等待
+  await wait();
   log.push("存檔後換到下一張：" + (IM[idx].id !== first));
+  log.push("按下最後一個按鈕的同一瞬間，畫面就已換到下一張（不等存檔）：" + movedNow);
   log.push("第一張標註：" + JSON.stringify(LAB[first]));
   click('.it[data-item=BR_TC]'); await wait();               // 先選細項（品質順序對調）
   click('.q[data-q=poor]'); await wait();
   log.push("共標註張數：" + Object.keys(LAB).length);
   // 併入測試：示範用的「另一份標註檔」有 3 筆，原本只有前面標的 2 筆
   var before = Object.keys(LAB).length;
+  await queue.flush();                                     // 先等背景存檔結束
   var n1 = await backend.claimLabels("demo-other"); LAB = await backend.loadMyLabels();
   var n2 = await backend.claimLabels("demo-other");
   log.push("併入：第一次新增 " + n1 + " 筆、第二次新增 " + n2 + " 筆（重複併入不會重複加）");

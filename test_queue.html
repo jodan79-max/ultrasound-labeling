@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>背景存檔自動測試</title></head>
+<body><pre id="result">執行中…</pre>
+<script src="labels.js"></script>
+<script src="savequeue.js"></script>
+<script>
+// 用假的後端測試 SaveQueue（不連網路）。
+var log = [], failed = 0;
+function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? "✔ " : "✘ ") + name + (detail ? "：" + detail : "")); }
+var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+// 假後端：可設定每次呼叫要花多久、前幾次要失敗
+function fakeBackend(o) {
+  o = o || {};
+  var b = { calls: [], stored: [], failTimes: o.failTimes || 0, delay: o.delay || 0, alwaysFail: !!o.alwaysFail };
+  b.saveLabels = async function (items) {
+    b.calls.push(items.map(function (i) { return i.imageId + ":" + i.itemId; }));
+    if (b.delay) await wait(b.delay);
+    if (b.alwaysFail || b.failTimes > 0) { if (b.failTimes > 0) b.failTimes--; throw new Error("網路中斷（模擬）"); }
+    items.forEach(function (i) { b.stored.push(i.imageId + ":" + i.itemId + ":" + i.quality); });
+  };
+  return b;
+}
+var FAST = { delays: [5, 5, 5] };   // 測試時把重試間隔縮短
+
+(async function () {
+  try {
+    // 1. 不等網路：後端要 300 毫秒，add() 卻立刻回傳
+    var b1 = fakeBackend({ delay: 300 });
+    var q1 = SaveQueue.create(b1, FAST);
+    var t0 = performance.now();
+    q1.add("I1", "BR_TV", "good");
+    var dt = performance.now() - t0;
+    check("add() 立刻回傳，不等網路", dt < 20 && q1.hasUnsaved(), "花了 " + dt.toFixed(1) + " 毫秒、後端要 300 毫秒");
+    await q1.flush();
+    check("等一下之後確實存好了", b1.stored.length === 1 && !q1.hasUnsaved() && q1.state().saved === 1);
+
+    // 2. 合併傳送：第一筆傳送期間又標了 4 筆 → 這 4 筆合併成第二次傳送
+    var b2 = fakeBackend({ delay: 100 });
+    var q2 = SaveQueue.create(b2, FAST);
+    q2.add("I1", "A", "good");
+    await wait(10);
+    ["I2", "I3", "I4", "I5"].forEach(function (id) { q2.add(id, "A", "ok"); });
+    await q2.flush();
+    check("傳送期間累積的標註合併成一次", b2.calls.length === 2 && b2.calls[1].length === 4, JSON.stringify(b2.calls.map(function (c) { return c.length; })));
+    check("5 筆全部存到", b2.stored.length === 5);
+
+    // 3. 順序：同一張影像標兩次，後標的在後面
+    var b3 = fakeBackend({ delay: 50 });
+    var q3 = SaveQueue.create(b3, FAST);
+    q3.add("X", "FIRST", "poor"); await wait(5); q3.add("X", "SECOND", "good");
+    await q3.flush();
+    check("順序依標註先後，後標的在後面", b3.stored[0].indexOf("FIRST") > 0 && b3.stored[1].indexOf("SECOND") > 0, b3.stored.join(" → "));
+
+    // 4. 暫時失敗：前 2 次失敗，自動重試後成功
+    var b4 = fakeBackend({ failTimes: 2 });
+    var q4 = SaveQueue.create(b4, FAST);
+    q4.add("I1", "A", "good");
+    await q4.flush();
+    check("暫時失敗會自動重試並成功", b4.stored.length === 1 && q4.state().failed === 0 && b4.calls.length === 3, "後端被呼叫 " + b4.calls.length + " 次");
+    check("成功後清除錯誤訊息", q4.state().lastError === "");
+
+    // 5. 永久失敗：重試用完後進入「未存成功」，不會無限重試；修好之後手動重試可成功
+    var b5 = fakeBackend({ alwaysFail: true });
+    var states = [];
+    var q5 = SaveQueue.create(b5, { delays: [5, 5, 5], onChange: function (s) { states.push(s); } });
+    q5.add("I1", "A", "good"); q5.add("I2", "A", "ok");
+    await q5.flush();
+    // 第 1 筆單獨先送（1 次＋重試 3 次＝4 次），第 2 筆在重試期間累積成第 2 批（再 4 次），共 8 次
+    check("永久失敗：每批重試有上限（共 8 次），標註留在未存成功清單", q5.state().failed === 2 && b5.calls.length === 8 && q5.hasUnsaved(), "共呼叫 " + b5.calls.length + " 次、未存成功 " + q5.state().failed + " 筆");
+    check("失敗時有保留錯誤原因", q5.state().lastError.indexOf("網路中斷") >= 0);
+    b5.alwaysFail = false;
+    await q5.retry(); await q5.flush();
+    check("修好後手動重試：全部存到、清單清空", b5.stored.length === 2 && !q5.hasUnsaved() && q5.state().failed === 0, b5.stored.join(", "));
+    check("重試後順序仍照原本先後", b5.stored[0].indexOf("I1") === 0 && b5.stored[1].indexOf("I2") === 0);
+
+    // 6. 失敗時，後面新標的不會被擋住
+    var b6 = fakeBackend({ failTimes: 4 });
+    var q6 = SaveQueue.create(b6, { delays: [5, 5, 5] });
+    q6.add("I1", "A", "good"); await q6.flush();   // 4 次全失敗 → I1 進入未存成功
+    q6.add("I2", "A", "good"); await q6.flush();   // 後端已恢復 → I2 要能存成功
+    check("一筆失敗不會卡住之後的標註", b6.stored.length === 1 && b6.stored[0].indexOf("I2") === 0 && q6.state().failed === 1);
+
+    // 7. 通知：狀態變化有被回報（畫面靠它更新）
+    check("狀態變化有通知畫面", states.length >= 4 && states[states.length - 1].failed === 0);
+  } catch (e) { check("測試中途出錯", false, e.message); }
+  log.push(failed ? "結果：有 " + failed + " 項失敗" : "結果：全部通過");
+  document.getElementById("result").textContent = log.join("\n");
+})();
+</script></body></html>
