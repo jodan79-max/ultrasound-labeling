@@ -37,7 +37,9 @@ var DemoBackend = (function () {
     async init() { return { labeler: "Demo" }; },
     async listImages() {
       var out = [];
-      for (var i = 1; i <= N; i++) out.push({ id: "DEMO-" + String(i).padStart(3, "0"), url: fakeImage(i) });
+      // 示範：前 7 張是第一次檢查（孕週 22w3d），後 5 張是第二次檢查（孕週 24w0d）
+      for (var i = 1; i <= N; i++) out.push({ id: "DEMO-" + String(i).padStart(3, "0"), url: fakeImage(i),
+        exam: i <= 7 ? "DEMO-E01" : "DEMO-E02", ga: i <= 7 ? "157" : "168" });
       return out;
     },
     async getUrl(img) { return img.url; },

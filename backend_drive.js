@@ -190,7 +190,7 @@ var DriveBackend = (function () {
           if (eid) (await list("'" + qs(eid) + "' in parents and mimeType='image/png' and trashed=false")).forEach(function (f) { files[f.name] = f.id; });
           byExam[key].forEach(function (r) {
             var fid = files[r.image_id + ".png"];
-            if (fid) { S.fileIds[r.image_id] = fid; out.push({ id: r.image_id }); } else missing++;
+            if (fid) { S.fileIds[r.image_id] = fid; out.push({ id: r.image_id, exam: r.exam_code, ga: r.ga_days }); } else missing++;
           });
         }
         this.missing = missing;

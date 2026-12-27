@@ -14,7 +14,7 @@ var raw = add("01_原始資料", FOLDER, null); var secret = add("patient_codes.
 var res = add("02_研究資料", FOLDER, null);
 add("manifest.csv", "text/csv", res.id,
   "﻿image_id,patient_code,exam_code,machine,ga_days,source_type,relpath\r\n" +
-  "P0001-E01-001,P0001,P0001-E01,E22,,jpg,x\r\nP0001-E01-002,P0001,P0001-E01,E22,,jpg,x\r\nP0001-E01-003,P0001,P0001-E01,E22,,jpg,x\r\n");
+  "P0001-E01-001,P0001,P0001-E01,E22,161,jpg,x\r\nP0001-E01-002,P0001,P0001-E01,E22,,jpg,x\r\nP0001-E01-003,P0001,P0001-E01,E22,,jpg,x\r\n");
 var imgs = add("images", FOLDER, res.id), p1 = add("P0001", FOLDER, imgs.id), e1 = add("P0001-E01", FOLDER, p1.id);
 ["001", "002", "003"].forEach(function (s) { add("P0001-E01-" + s + ".png", "image/png", e1.id, new Blob(["png"], { type: "image/png" })); });
 
@@ -82,6 +82,7 @@ function mk(tok) { var t = 0; return DriveBackend.create({ scriptUrl: SCRIPT, fe
     check("登入：標註者是代號，不是信箱", info.labeler === "技術員A", info.labeler);
     var list = await be.listImages();
     check("影像照舊從 Drive 讀到", list.length === 3);
+    check("影像帶有檢查代碼與孕週（天數）", list[0].exam === "P0001-E01" && list[0].ga === "161", JSON.stringify(list[0]));
     check("一開始沒有標註", Object.keys(await be.loadMyLabels()).length === 0);
 
     await be.saveLabels([{ imageId: "P0001-E01-001", itemId: "BR_TV", quality: "good", at: "2026-12-27T10:00:01" },

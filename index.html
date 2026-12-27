@@ -35,6 +35,7 @@
   .it.sel { background:var(--accent); color:#fff; border-color:var(--accent); }
   .it .n { float:right; opacity:.7; font-size:13px; }
   .done { color:var(--good); font-weight:700; }
+  select { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; min-height:40px; max-width:100%; padding:0 6px; }
   .ov { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px; }
   .dlg { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; max-width:480px; width:100%; max-height:90vh; overflow:auto; }
   .dlg label.r { display:flex; gap:10px; align-items:flex-start; margin:10px 0; padding:10px; border:1px solid var(--line); border-radius:10px; }
@@ -45,6 +46,7 @@
 <div class="app">
   <header><span class="t">超音波影像標註</span><span id="sync" class="muted"></span><span class="muted" id="who"></span></header>
   <div class="banner muted" id="mode"></div>
+  <div class="banner" id="examBar" style="display:none"><label class="muted">檢查：</label> <select id="exam"></select></div>
   <div class="banner" id="claim" style="display:none"></div>
   <div class="sticky">
     <div class="viewer"><img id="big" alt="超音波影像"></div>
@@ -81,6 +83,7 @@ var demo = location.search.indexOf("demo") >= 0 || !APP_CONFIG.clientId;
 var backend = demo ? DemoBackend : null;
 var CL = null;        // 檢查清單
 var IM = [], LAB = {}, idx = 0;  // 影像、我的標註、目前第幾張
+var EXAM = "";        // 目前選的檢查代碼；空字串＝全部檢查
 var pend = {};        // 目前這張已選但還沒存的細項／品質
 var catId = null;     // 目前展開的大類
 var queue = null;     // 背景存檔佇列（登入後建立）
@@ -93,10 +96,47 @@ function itemName(id) {
   return id;
 }
 function qZh(q) { var x = CL.quality.find(function (k) { return k.id === q; }); return x ? x.zh : q; }
+// 目前選的檢查裡的影像（沒選檢查就是全部）
+function inExam() { return EXAM ? IM.filter(function (x) { return x.exam === EXAM; }) : IM; }
 function visible() {
-  if (!$("onlyTodo").checked) return IM;
+  var base = inExam();
+  if (!$("onlyTodo").checked) return base;
   var cur = IM[idx] && IM[idx].id;
-  return IM.filter(function (x) { return !LAB[x.id] || x.id === cur; });
+  return base.filter(function (x) { return !LAB[x.id] || x.id === cur; });
+}
+// 孕週：ga_days（天數）→「23w1d」；沒有資料就回傳空字串
+function gaText(d) {
+  var n = parseInt(d, 10);
+  return isNaN(n) || n <= 0 ? "" : Math.floor(n / 7) + "w" + (n % 7) + "d";
+}
+function examList() {
+  var seen = {}, out = [];
+  IM.forEach(function (x) {
+    if (!x.exam) return;
+    if (!seen[x.exam]) { seen[x.exam] = { exam: x.exam, ga: x.ga || "", total: 0, done: 0 }; out.push(seen[x.exam]); }
+    seen[x.exam].total++; if (LAB[x.id]) seen[x.exam].done++;
+  });
+  return out;
+}
+// 檢查選單：每次檢查顯示孕週與進度；選了就只在那次檢查裡瀏覽與標註
+function renderExamBar() {
+  var ex = examList(), bar = $("examBar"), sel = $("exam");
+  if (!ex.length) { bar.style.display = "none"; return; }
+  bar.style.display = "";
+  var doneAll = IM.filter(function (x) { return LAB[x.id]; }).length;
+  sel.innerHTML = "";
+  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "全部檢查（已標 " + doneAll + " / " + IM.length + "）"; sel.appendChild(o0);
+  ex.forEach(function (e) {
+    var o = document.createElement("option"); o.value = e.exam;
+    o.textContent = e.exam + (gaText(e.ga) ? " · 孕週 " + gaText(e.ga) : "") + "（已標 " + e.done + " / " + e.total + (e.done === e.total ? " ✓" : "") + "）";
+    sel.appendChild(o);
+  });
+  sel.value = EXAM;
+}
+function firstTodoIdx() {
+  var list = inExam();
+  var f = list.find(function (x) { return !LAB[x.id]; }) || list[0];
+  return f ? IM.findIndex(function (x) { return x.id === f.id; }) : 0;
 }
 
 // 影像要用時才下載（Drive 版）；連按下一張時，只顯示最後停留的那張，並預先載入下一張
@@ -110,7 +150,7 @@ async function showImage(cur) {
     var u = await backend.getUrl(cur);
     if (t !== imgToken) return;
     big.src = u; big.dataset.id = cur.id;
-    var nx = IM[IM.findIndex(function (x) { return x.id === cur.id; }) + 1];
+    var lst = inExam(), nx = lst[lst.findIndex(function (x) { return x.id === cur.id; }) + 1];
     if (nx) backend.getUrl(nx).catch(function () {});
   } catch (e) {
     if (t === imgToken) $("status").textContent = "影像載入失敗：" + e.message;
@@ -121,8 +161,11 @@ function render() {
   var list = visible();
   var cur = IM[idx];
   showImage(cur);
-  var done = IM.filter(function (x) { return LAB[x.id]; }).length;
-  $("pos").textContent = (idx + 1) + " / " + IM.length + "（已標 " + done + "）";
+  var scope = inExam();
+  var done = scope.filter(function (x) { return LAB[x.id]; }).length;
+  var at = cur ? scope.findIndex(function (x) { return x.id === cur.id; }) : -1;
+  $("pos").textContent = (cur && cur.exam ? cur.exam + (gaText(cur.ga) ? " · " + gaText(cur.ga) : "") + "　" : "") + (at + 1) + " / " + scope.length + "（已標 " + done + "）";
+  renderExamBar();
   // 狀態列：這張已存的標註，或剛存完的提示
   var saved = cur && LAB[cur.id];
   var st = $("status");
@@ -221,8 +264,7 @@ async function claim(f) {
     var n = await backend.claimLabels(f.id, reason);
     LAB = await backend.loadMyLabels();
     lastMsg = "已併入 " + n + " 筆標註";
-    var first = IM.findIndex(function (x) { return !LAB[x.id]; });
-    if (first >= 0 && LAB[IM[idx].id]) idx = first;   // 目前這張已有標註，就跳到第一張還沒標的
+    if (LAB[IM[idx].id]) idx = firstTodoIdx();   // 目前這張已有標註，就跳到（目前這次檢查裡）第一張還沒標的
     pend = {};
     render();
     refreshClaims();
@@ -238,6 +280,7 @@ function pick(kind, value) {
     queue.add(cur.id, pend.item, pend.quality);          // 存檔在背景進行，不等網路
     LAB[cur.id] = { item_id: pend.item, quality: pend.quality };
     lastMsg = "已標：" + itemName(pend.item) + "／" + qZh(pend.quality);
+    if (EXAM && inExam().every(function (x) { return LAB[x.id]; })) lastMsg += "　🎉 檢查 " + EXAM + " 已全部標完";
     pend = {};
     go(1, true);                                          // 立刻跳下一張
     return;
@@ -309,9 +352,14 @@ async function start() {
   if (backend.missing) $("mode").textContent += `（有 ${backend.missing} 張影像在 Drive 找不到，已略過）`;
   if (!IM.length) throw new Error("02_研究資料 裡沒有可標註的影像");
   LAB = await backend.loadMyLabels();
-  var first = IM.findIndex(function (x) { return !LAB[x.id]; });
-  idx = first >= 0 ? first : 0;
+  var exams = examList();
+  if (exams.length > 1) {    // 多次檢查：預設進入第一個還沒標完的檢查（都標完就看全部）
+    var todo = exams.find(function (e) { return e.done < e.total; });
+    EXAM = todo ? todo.exam : "";
+  }
+  idx = firstTodoIdx();
   catId = CL.categories[0].id;
+  $("exam").onchange = function () { EXAM = $("exam").value; idx = firstTodoIdx(); pend = {}; lastMsg = ""; render(); };
   refreshClaims();
   $("prev").onclick = function () { go(-1); };
   $("next").onclick = function () { go(1); };
@@ -363,6 +411,20 @@ async function selftest() {
   log.push("併入：第一次新增 " + n1 + " 筆、第二次新增 " + n2 + " 筆（重複併入不會重複加）");
   log.push("併入後已標張數：" + before + " → " + Object.keys(LAB).length);
   log.push("併入後 DEMO-003：" + JSON.stringify(LAB["DEMO-003"] && { item: LAB["DEMO-003"].item_id, from: LAB["DEMO-003"].claimed_from, who: LAB["DEMO-003"].labeler }));
+  // 檢查選單：多次檢查時預設進入第一個還沒標完的檢查，顯示孕週，換檢查後只在該次檢查內瀏覽與標註
+  var sel = $("exam");
+  log.push("檢查選單：選項 " + sel.options.length + " 個（全部＋2 次檢查）；目前選 " + (EXAM || "全部") + "；選項文字：" + sel.options[1].textContent);
+  log.push("影像上方顯示檢查與孕週：" + $("pos").textContent);
+  sel.value = "DEMO-E02"; sel.dispatchEvent(new Event("change")); await wait();
+  log.push("換到第二次檢查：第一張屬於 " + IM[idx].exam + "；" + $("pos").textContent);
+  for (var k = 0; k < 10; k++) { click("#next"); }
+  await wait();
+  log.push("連按下一張 10 次仍在第二次檢查內（不會跳到別次）：" + (IM[idx].exam === "DEMO-E02") + "；" + $("pos").textContent);
+  var undoneBefore = IM.filter(function (x) { return x.exam === "DEMO-E02" && !LAB[x.id]; }).length;
+  for (var m = 0; m < 5; m++) { idx = IM.findIndex(function (x) { return x.exam === "DEMO-E02" && !LAB[x.id]; }); if (idx < 0) break; render(); click('.q[data-q=good]'); click('.it[data-item=BR_TV]'); await wait(); }
+  log.push("標完第二次檢查（原有 " + undoneBefore + " 張未標）的提示：" + $("status").textContent);
+  sel.value = ""; sel.dispatchEvent(new Event("change")); await wait();
+  log.push("切回全部檢查：" + $("pos").textContent);
   var csv = backend.exportCsv();
   log.push("CSV 第一行：" + csv.slice(1).split("\r\n")[0]);
   log.push("CSV 開頭有 BOM：" + (csv.charCodeAt(0) === 0xFEFF));
