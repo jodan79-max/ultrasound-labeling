@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>路 B 後端自動測試</title></head>
+<body><pre id="result">執行中…</pre>
+<script src="labels.js"></script>
+<script src="savequeue.js"></script>
+<script src="backend_drive.js"></script>
+<script>
+// 用「假的 Google Drive」＋「假的 Apps Script」測試路 B 模式（設了 scriptUrl）：
+// 影像唯讀走 Drive，標註全部送給 Apps Script。不連網路、沒有任何真實資料。
+var FOLDER = "application/vnd.google-apps.folder", SCRIPT = "https://script.test/exec";
+var nodes = [], nextId = 1, REQS = [];
+function add(name, mime, parent, content) { var n = { id: "id" + String(1000 + nextId++), name: name, mime: mime, parent: parent, content: content }; nodes.push(n); return n; }
+var raw = add("01_原始資料", FOLDER, null); var secret = add("patient_codes.csv", "text/csv", raw.id, "SECRET");
+var res = add("02_研究資料", FOLDER, null);
+add("manifest.csv", "text/csv", res.id,
+  "﻿image_id,patient_code,exam_code,machine,ga_days,source_type,relpath\r\n" +
+  "P0001-E01-001,P0001,P0001-E01,E22,,jpg,x\r\nP0001-E01-002,P0001,P0001-E01,E22,,jpg,x\r\nP0001-E01-003,P0001,P0001-E01,E22,,jpg,x\r\n");
+var imgs = add("images", FOLDER, res.id), p1 = add("P0001", FOLDER, imgs.id), e1 = add("P0001-E01", FOLDER, p1.id);
+["001", "002", "003"].forEach(function (s) { add("P0001-E01-" + s + ".png", "image/png", e1.id, new Blob(["png"], { type: "image/png" })); });
+
+function resp(body, status) {
+  status = status || 200;
+  return { ok: status < 300, status: status, json: async function () { return typeof body === "string" ? JSON.parse(body) : body; },
+    text: async function () { return typeof body === "string" ? body : JSON.stringify(body); }, blob: async function () { return body; } };
+}
+// ---- 假 Apps Script：名單、每人一份標註、憑證過期、暫時失敗 ----
+var ALLOW = { tokA: "技術員A", tokA2: "技術員A", tokB: "技術員B" };   // 憑證 → 代號；其他憑證 → 不在名單
+var STORE = {};                        // 代號 → 標註列
+var SCRIPT_CALLS = [], failNext = 0, expireScriptToken = false;
+function scriptHandler(body) {
+  SCRIPT_CALLS.push(body.action + ":" + body.token);
+  if (failNext > 0) { failNext--; return resp("boom", 500); }
+  if (expireScriptToken) { expireScriptToken = false; return resp({ ok: false, error: "token_expired" }); }
+  var alias = ALLOW[body.token];
+  if (!alias) return resp({ ok: false, error: body.token === "bad" ? "token_invalid" : "not_in_list" });
+  if (body.action === "load") return resp({ ok: true, alias: alias, csv: STORE[alias] ? LabelsLib.serialize(STORE[alias]) : "" });
+  if (body.action === "save") {
+    var rows = STORE[alias] || [];
+    body.items.forEach(function (it) { rows = LabelsLib.addRow(rows, it.imageId, it.itemId, it.quality, alias, "mobile", it.at); });
+    STORE[alias] = rows; return resp({ ok: true, added: body.items.length });
+  }
+  return resp({ ok: false, error: "unknown_action" });
+}
+async function fakeFetch(url, init) {
+  init = init || {};
+  var method = init.method || "GET", u = new URL(url), path = u.pathname;
+  if (u.origin + path === SCRIPT) { REQS.push({ method: method, url: url, q: "", script: true }); return scriptHandler(JSON.parse(init.body)); }
+  REQS.push({ method: method, url: url, q: u.searchParams.get("q") || "" });
+  var m;
+  if (path === "/drive/v3/files" && method === "GET") {
+    var q = u.searchParams.get("q"), par = /'([^']+)' in parents/.exec(q), nm = /name='((?:[^'\\]|\\.)*)'/.exec(q), mt = /mimeType='([^']+)'/.exec(q);
+    var out = nodes.filter(function (n) { return (!par || n.parent === par[1]) && (!nm || n.name === nm[1].replace(/\\(.)/g, "$1")) && (!mt || n.mime === mt[1]); });
+    return resp({ files: out.map(function (n) { return { id: n.id, name: n.name, mimeType: n.mime }; }) });
+  }
+  if ((m = /^\/drive\/v3\/files\/([^/]+)$/.exec(path)) && method === "GET") {
+    var n = nodes.find(function (x) { return x.id === m[1]; });
+    return n ? resp(n.content instanceof Blob ? n.content : n.content || "") : resp("nf", 404);
+  }
+  return resp("unhandled " + method + " " + path, 500);
+}
+
+var log = [], failed = 0;
+function check(name, ok, detail) { if (!ok) failed++; log.push((ok ? "✔ " : "✘ ") + name + (detail ? "：" + detail : "")); }
+function mk(tok) { var t = 0; return DriveBackend.create({ scriptUrl: SCRIPT, fetch: fakeFetch, getToken: async function () { return typeof tok === "function" ? tok(++t) : tok; } }); }
+
+(async function () {
+  try {
+    var be = mk("tokA");
+    var info = await be.init();
+    check("登入：標註者是代號，不是信箱", info.labeler === "技術員A", info.labeler);
+    var list = await be.listImages();
+    check("影像照舊從 Drive 讀到", list.length === 3);
+    check("一開始沒有標註", Object.keys(await be.loadMyLabels()).length === 0);
+
+    await be.saveLabels([{ imageId: "P0001-E01-001", itemId: "BR_TV", quality: "good", at: "2026-12-27T10:00:01" },
+                         { imageId: "P0001-E01-002", itemId: "BR_TC", quality: "poor", at: "2026-12-27T10:00:02" }]);
+    check("批次存檔只送 1 次請求給 Apps Script", SCRIPT_CALLS.filter(function (c) { return /^save/.test(c); }).length === 1);
+    check("伺服器端收到 2 筆，標註者欄位是代號", STORE["技術員A"].length === 2 && STORE["技術員A"][0].labeler === "技術員A");
+    check("本機也記住了", (await be.loadMyLabels())["P0001-E01-002"].quality === "poor");
+
+    // 重新登入：讀回自己的，且看不到別人的
+    var bB = mk("tokB"); await bB.init(); await bB.saveLabels([{ imageId: "P0001-E01-001", itemId: "OTHER", quality: "ok", at: "2026-12-27T11:00:00" }]);
+    var be2 = mk("tokA2"); await be2.init();
+    var mine = await be2.loadMyLabels();
+    check("重新登入讀回自己的標註", mine["P0001-E01-001"].item_id === "BR_TV");
+    check("看不到別人的標註", Object.keys(mine).length === 2 && STORE["技術員B"].length === 1);
+    check("不會列出別人的檔案、也不能併入", (await be2.listOtherLabelFiles()).length === 0);
+    var cm = ""; try { await be2.claimLabels("x"); } catch (e) { cm = e.message; }
+    check("併入功能在路 B 下被明確拒絕", cm.indexOf("不支援") >= 0, cm);
+
+    // 不在名單
+    var msg = ""; try { await mk("tokZ").init(); } catch (e) { msg = e.message; }
+    check("不在名單：給清楚的白話訊息", msg.indexOf("不在標註者名單") >= 0 && msg.indexOf("管理者") >= 0, msg);
+
+    // 憑證過期：靜默更新後重試
+    var tcount = 0;
+    var bE = DriveBackend.create({ scriptUrl: SCRIPT, fetch: fakeFetch, getToken: async function () { tcount++; return tcount === 1 ? "tokA" : "tokA2"; } });
+    await bE.init();
+    expireScriptToken = true;
+    await bE.saveLabels([{ imageId: "P0001-E01-003", itemId: "OTHER", quality: "ok", at: "2026-12-27T12:00:00" }]);
+    check("憑證過期會自動更新並重試一次", tcount === 2 && STORE["技術員A"].length === 3, "取得憑證 " + tcount + " 次");
+
+    // 暫時失敗：整批不留半筆；搭配背景佇列重試後成功
+    failNext = 1;
+    var failedOnce = false; try { await bE.saveLabels([{ imageId: "P0001-E01-001", itemId: "BR_CC", quality: "good", at: "2026-12-27T12:01:00" }]); } catch (e) { failedOnce = true; }
+    check("伺服器出錯時回報失敗，本機與伺服器都不留半筆", failedOnce && STORE["技術員A"].length === 3 && (await bE.loadMyLabels())["P0001-E01-001"].item_id === "BR_TV");
+    var q = SaveQueue.create(bE, { delays: [1, 1, 1], sleep: function () { return Promise.resolve(); } });
+    failNext = 2; q.add("P0001-E01-001", "BR_CC", "good"); await q.flush();
+    check("背景佇列遇到暫時失敗會重試到成功", q.state().failed === 0 && q.state().saved === 1 && STORE["技術員A"].length === 4, JSON.stringify(q.state()));
+
+    // 安全：Drive 只有讀取；沒碰 01；請求都不帶信箱到網址
+    var drive = REQS.filter(function (r) { return !r.script; });
+    check("對 Drive 只有讀取（GET），沒有任何寫入", drive.every(function (r) { return r.method === "GET"; }), drive.length + " 個請求");
+    check("全程沒有碰 01_原始資料", REQS.every(function (r) { return r.url.indexOf(secret.id) < 0 && r.url.indexOf(raw.id) < 0 && r.q.indexOf("01_原始資料") < 0; }));
+    check("憑證只放在 POST 內容，不放網址", REQS.filter(function (r) { return r.script; }).every(function (r) { return r.url === SCRIPT; }));
+    check("沒有任何 Drive 的 labels 資料夾被建立", !nodes.some(function (n) { return n.name === "labels"; }));
+  } catch (e) { check("流程中途出錯", false, e.message + " " + (e.stack || "").split("\n")[1]); }
+  log.push(failed ? "結果：有 " + failed + " 項失敗" : "結果：全部通過");
+  document.getElementById("result").textContent = log.join("\n");
+})();
+</script></body></html>

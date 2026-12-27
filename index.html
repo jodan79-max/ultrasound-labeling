@@ -261,7 +261,9 @@ function showLogin() {
           document.head.appendChild(s);
         });
       }
-      backend = DriveBackend.create({ getToken: DriveBackend.googleTokenProvider(APP_CONFIG.clientId) });
+      // 有設 scriptUrl 就走路 B（標註由研究帳號的 Apps Script 代存，網頁只要 Drive 唯讀權限）
+      var viaScript = !!APP_CONFIG.scriptUrl;
+      backend = DriveBackend.create({ scriptUrl: APP_CONFIG.scriptUrl || "", getToken: DriveBackend.googleTokenProvider(APP_CONFIG.clientId, viaScript) });
       await start();
       $("login").style.display = "none";
       document.querySelector(".app").style.display = "";
