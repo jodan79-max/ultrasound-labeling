@@ -28,7 +28,7 @@
     {
      "id": "GEN_MYOMA",
      "name": "Myoma",
-     "optional": false
+     "optional": true
     },
     {
      "id": "GEN_CX",
@@ -80,7 +80,7 @@
     {
      "id": "BR_CC",
      "name": "Corpus callosum (CC)",
-     "optional": false
+     "optional": true
     }
    ]
   },
@@ -107,12 +107,17 @@
     {
      "id": "FA_PAL",
      "name": "Posterior edge of upper palate",
-     "optional": false
+     "optional": true
     },
     {
      "id": "FA_PROF",
      "name": "Facial profile",
      "optional": false
+    },
+    {
+     "id": "FA_3D",
+     "name": "3D image",
+     "optional": true
     }
    ]
   },
@@ -197,6 +202,11 @@
      "id": "HE_BC",
      "name": "Bicaval view (BC)",
      "optional": false
+    },
+    {
+     "id": "HE_B4CV",
+     "name": "Basal four chamber view (basal 4CV)",
+     "optional": true
     }
    ]
   },
